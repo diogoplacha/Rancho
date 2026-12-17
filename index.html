@@ -404,7 +404,7 @@ th{color:var(--ink)}
           cb({docs:arr.map(([id, d]) => ({id, exists:true, data:() => clone(d)}))}); };
         s.err = err; subs.add(s); ready.then(s); return () => subs.delete(s); }};
   }
-  const DB = {doc, collection};
+  const DB = {doc, collection, batch:ops => write(ops.map(o => ({op:o.op, p:o.p, d:o.d})))};
 
   /* nome de quem está usando (fica salvo neste aparelho) */
   const KN = 'dr-nome';
@@ -2763,6 +2763,63 @@ VIEWS.fc = p => {
   };
   listFn();
 };
+/* ---- Mapa de Existência do SISCOFIS (PDF): lê fichas e quantidades ---- */
+const dbLote = ops => S.db.batch ? S.db.batch(ops) : Promise.all(ops.map(o => o.op === 'delete' ? S.db.doc(o.p).delete() : S.db.doc(o.p)[o.op](o.d)));
+function parseMapaExist(pages){
+  const lines = [];
+  pages.forEach(its => { const by = new Map(); its.forEach(t => { if(!t.s.trim()) return; const k = Math.round(t.y / 3); if(!by.has(k)) by.set(k, []); by.get(k).push(t); });
+    [...by.keys()].sort((a, b) => a - b).forEach(k => lines.push(by.get(k).sort((a, b) => a.x - b.x).map(t => t.s).join(' ').replace(/\s+/g, ' ').trim())); });
+  const tx = lines.join('\n'), MES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  const md = tx.match(/emissão\s*:\s*[^,]*,\s*(\d{1,2}) de (\S+) de (\d{4})/i); let data = '';
+  if(md){ const mi = MES.indexOf(md[2].toLowerCase()); if(mi >= 0) data = `${md[3]}-${String(mi + 1).padStart(2, '0')}-${String(md[1]).padStart(2, '0')}`; }
+  const fichas = new Map(); let cur = null; const n2 = v => +String(v).replace(/\./g, '').replace(',', '.');
+  for(const l of lines){
+    const m = l.match(/^(\d{4,9}) (\S+) (.+?) Não Informado (.*)$/);
+    if(m){ cur = fichas.get(m[1]) || {ficha:m[1], nome:m[3].trim(), q:0, lotes:0, grupo:m[4]}; fichas.set(m[1], cur); continue; }
+    const q = cur && l.match(/(?:DISPON[ÍI]VEL|INDISPON[ÍI]VEL).*? ([\d.]+(?:,\d+)?) ([\d.]+(?:,\d+)?) ([\d.]+,\d+)$/);
+    if(q){ cur.q += n2(q[1]); cur.lotes++; }
+  }
+  return {data, fichas:[...fichas.values()].sort((a, b) => (/^07/.test(b.ficha) - /^07/.test(a.ficha)) || a.nome.localeCompare(b.nome, 'pt-BR'))};
+}
+/* sugere o item do depósito pelo nome (todas as palavras do item têm que aparecer na ficha) */
+const SIS_STOP = new Set('DE DA DO DAS DOS EM COM SEM E TIPO SABOR CORTE KG G GR ML L LT UN UND PCT LATA GRAMAS EMBALAGEM TRADICIONAL PARA'.split(' '));
+const sisTok = t => new Set((nrm(t).toUpperCase().match(/[A-Z]+/g) || []).filter(w => w.length > 1 && !SIS_STOP.has(w)).map(w => w.length > 3 && w.endsWith('S') ? w.slice(0, -1) : w));
+function sisSugere(f){
+  const base = sisTok(f.nome.split(' / ')[0]), tudo = sisTok(f.nome); let best = null;
+  for(const it of S.itens.values()){ const t = sisTok(it.nome); if(!t.size) continue; const lst = [...t];
+    if(!lst.every(w => tudo.has(w)) || !base.has(lst[0])) continue; const sc = t.size * 10 - (tudo.size - t.size);
+    if(!best || sc > best.sc) best = {sc, it}; }
+  return best ? best.it : null;
+}
+async function importarMapaExist(file){
+  openDlg('Mapa de Existência', '<p class="sm" style="margin:0">Lendo o PDF…</p>');
+  let r; try{ r = parseMapaExist(await lerPdfItens(file)); }catch(e){ openDlg('Mapa de Existência', '<p class="err">Não consegui ler esse PDF.</p>', '<button class="btn" data-close>Fechar</button>'); return; }
+  if(!r.fichas.length){ openDlg('Mapa de Existência', '<p class="err">Não achei fichas nesse PDF. Confira se é o Mapa de Existência do SISCOFIS.</p>', '<button class="btn" data-close>Fechar</button>'); return; }
+  const ant = (S.sis || {}).map || {}, porNome = new Map([...S.itens.values()].map(it => [nrm(it.nome).toUpperCase(), it]));
+  const byFicha = new Map(); [...S.itens.values()].forEach(it => String(it.siscofis || '').split(/[,;\s]+/).filter(Boolean).forEach(f => byFicha.set(f, it)));
+  r.fichas.forEach(f => { const a = ant[f.ficha]; f.it = a === '-' ? null : a && S.itens.get(a) || byFicha.get(f.ficha) || (a === '-' ? null : sisSugere(f)); f.ign = a === '-'; });
+  const opts = [...S.itens.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(it => `<option value="${esc(it.nome)}">`).join('');
+  openDlg('Mapa de Existência do SISCOFIS', `<p class="sm" style="margin:0 0 8px">${r.fichas.length} fichas${r.data ? ` · emitido em ${br(r.data)}` : ''}. Confira qual item do depósito é cada ficha. Deixe em branco o que não é do depósito (louça, uniforme, combustível…). O sistema lembra as escolhas para o próximo mapa.</p>
+    <div class="bar" style="margin:0 0 8px"><input type="search" id="meQ" class="grow" placeholder="Buscar"><label class="opt"><input type="checkbox" id="meS"> Só sem item</label></div>
+    <datalist id="meItens">${opts}</datalist>
+    <div class="tbl" style="max-height:55vh;overflow:auto"><table><thead><tr><th>Ficha</th><th>No SISCOFIS</th><th class="n">Qtde</th><th>Item do depósito</th></tr></thead><tbody>
+    ${r.fichas.map((f, i) => `<tr data-me="${i}" data-n="${esc(nrm(f.ficha + ' ' + f.nome + ' ' + (f.it ? f.it.nome : '')))}"><td>${esc(f.ficha)}</td><td style="min-width:200px">${esc(f.nome)}</td><td class="n">${num(f.q, f.q % 1 ? 2 : 0)}</td><td><input list="meItens" data-mi="${i}" value="${esc(f.it ? f.it.nome : '')}" placeholder="não é do depósito" style="min-width:190px"></td></tr>`).join('')}
+    </tbody></table></div><div class="err" id="meErr"></div>`, '<button class="btn" data-close>Cancelar</button><button class="btn pri" id="meOk">Salvar</button>');
+  const filtra = () => { const q = nrm(document.getElementById('meQ').value).trim(), so = document.getElementById('meS').checked;
+    document.querySelectorAll('[data-me]').forEach(tr => { const v = tr.querySelector('input').value.trim(); tr.hidden = (q && !tr.dataset.n.includes(q)) || (so && v); }); };
+  document.getElementById('meQ').oninput = filtra; document.getElementById('meS').onchange = filtra;
+  document.getElementById('meOk').onclick = async ev => {
+    const map = {}, valores = {}, fichasIt = new Map(), erro = [];
+    r.fichas.forEach((f, i) => { const v = document.querySelector(`[data-mi="${i}"]`).value.trim(); if(!v){ map[f.ficha] = '-'; return; }
+      const it = porNome.get(nrm(v).toUpperCase()); if(!it){ erro.push(`${f.ficha}: "${v}" não é um item cadastrado`); return; }
+      map[f.ficha] = it.id; valores[it.id] = (valores[it.id] || 0) + f.q; if(!fichasIt.has(it.id)) fichasIt.set(it.id, []); fichasIt.get(it.id).push(f.ficha); });
+    if(erro.length){ document.getElementById('meErr').textContent = erro.slice(0, 4).join(' · '); return; }
+    ev.target.disabled = true; ev.target.textContent = 'Salvando…';
+    const ops = [{op:'set', p:'config/siscofis', d:{...(S.sis || {}), data:r.data || iso(today()), valores, map, mapa:r.fichas.map(f => ({f:f.ficha, n:f.nome, q:f.q, i:map[f.ficha] === '-' ? '' : map[f.ficha]})), em:new Date().toISOString()}}];
+    fichasIt.forEach((fs, id) => { const it = S.itens.get(id), v = fs.join(', '); if(it && it.siscofis !== v) ops.push({op:'update', p:'itens/' + id, d:{siscofis:v}}); });
+    try{ await dbLote(ops); dlg.close(); toastUndo(`Mapa de Existência lançado: ${Object.keys(valores).length} itens com ficha`, () => {}); listFn && listFn(); }
+    catch(e){ ev.target.disabled = false; ev.target.textContent = 'Salvar'; document.getElementById('meErr').textContent = 'Não foi possível salvar.'; } };
+}
 VIEWS.fisSis = p => {
   pg.innerHTML = `${head(p)}<div id="st">${status()}</div><div class="bar" style="margin:0 0 14px"><input class="grow" id="fsq" type="search" placeholder="Buscar item" value="${esc(A.fsq || '')}"><select id="fsf" style="width:auto"><option value="">Todos</option><option value="dif"${A.fsf === 'dif' ? ' selected' : ''}>Só com diferença</option></select></div><div id="list"></div><div class="err" id="ferr"></div>`;
   document.getElementById('fsq').oninput = e => { A.fsq = e.target.value; listFn(); }; document.getElementById('fsf').onchange = e => { A.fsf = e.target.value; listFn(); };
@@ -2776,12 +2833,18 @@ VIEWS.fisSis = p => {
       ${(() => { const sg = sugestaoPedidos(); if(!sg.itens.length && !sg.qs.length) return ''; const q = it => it.base === 'kg' ? 'kg' : 'un';
         return `<div class="card" style="margin:0 0 14px"><h2>Sugestão para fechar o ano em ordem</h2>${sg.itens.length ? `<p class="sm" style="margin:0 0 8px">QR que o SISCOFIS tem a mais que o depósito: precisa sair nos ${sg.itens[0].pedidos} pedidos que faltam (a divisão por pedido aparece em Pedidos).</p><div class="tbl"><table><thead><tr><th>Ficha</th><th>Item</th><th class="n">SISCOFIS</th><th class="n">Depósito</th><th class="n">Pedir no total</th></tr></thead><tbody>${sg.itens.map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)}</td><td class="n">${num(x.sis, 0)}</td><td class="n">${num(x.sd, 0)}</td><td class="n"><b>${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${q(x.it)}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
           ${sg.qs.length ? `<p class="sm" style="margin:12px 0 6px"><b>Conferir à parte</b> (QS, ou depósito com mais que o SISCOFIS):</p><div class="tbl"><table><tbody>${sg.qs.map(x => `<tr><td>${esc(x.it.nome)} <span class="sm">${esc(x.it.tipo || '')}</span></td><td class="n ${x.dif < 0 ? 'c-amb' : 'c-red'}">${x.dif > 0 ? '+' : ''}${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${q(x.it)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`; })()}
-      <div class="bar" style="margin:0 0 12px"><label class="sm" style="display:flex;gap:6px;align-items:center">Mapa de Existência de <input type="date" id="fsd" value="${esc((S.sis || {}).data || '')}" style="width:auto"></label></div>
+      ${(() => { const mp = (S.sis || {}).mapa || [], V2 = (S.sis || {}).valores || {};
+        const semItem = mp.filter(x => !x.i && /^07/.test(x.f)), semFicha = [...S.itens.values()].filter(it => V2[it.id] === undefined && toN((resumoItem(it) || {}).un) > 0);
+        if(!mp.length) return '';
+        return `<details class="card" style="margin:0 0 10px"><summary><b>No SISCOFIS, sem item no depósito</b> <span class="sm">· ${semItem.length}</span></summary><p class="sm" style="margin:8px 0">Fichas de gênero (07…) que estão no SISCOFIS e não foram ligadas a nenhum item. Ou falta no físico, ou o item precisa ser cadastrado.</p>${semItem.length ? `<div class="tbl"><table><tbody>${semItem.map(x => `<tr><td>${esc(x.f)}</td><td>${esc(x.n)}</td><td class="n">${num(x.q, x.q % 1 ? 2 : 0)}</td></tr>`).join('')}</tbody></table></div>` : ''}</details>
+          <details class="card" style="margin:0 0 14px"><summary><b>No depósito, sem ficha no SISCOFIS</b> <span class="sm">· ${semFicha.length}</span></summary><p class="sm" style="margin:8px 0">Têm saldo no sistema e não apareceram no Mapa de Existência: sobra no físico sem constar no SISCOFIS.</p>${semFicha.length ? `<div class="tbl"><table><tbody>${semFicha.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(it => { const r2 = resumoItem(it); return `<tr><td>${esc(it.nome)} <span class="sm">${esc(it.tipo || '')}</span></td><td class="n">${it.base === 'kg' ? num(r2.un) + ' kg' : num(r2.un, 0) + ' un'}</td></tr>`; }).join('')}</tbody></table></div>` : ''}</details>`; })()}
+      <div class="bar" style="margin:0 0 12px;flex-wrap:wrap"><label class="sm" style="display:flex;gap:6px;align-items:center">Mapa de Existência de <input type="date" id="fsd" value="${esc((S.sis || {}).data || '')}" style="width:auto"></label><span class="grow"></span><label class="btn pri" style="cursor:pointer">Importar Mapa de Existência (PDF)<input type="file" id="fsPdf" accept="application/pdf" hidden></label></div>
       <div class="tbl"><table class="stack"><thead><tr><th>Item</th><th class="n">Saldo do sistema</th><th class="n">SISCOFIS</th><th class="n">Diferença</th></tr></thead><tbody>
       ${its.map(({it, sd, sv, dif}) => `<tr><td data-l="Item">${esc(it.nome)} <span class="sm">${esc(it.tipo || '')}</span> ${ficha(it)}</td><td class="n" data-l="Sistema">${it.base === 'kg' ? num(sd) + ' kg' : num(sd, 0) + ' un'}</td><td class="n" data-l="SISCOFIS"><input class="nin" inputmode="decimal" data-sis="${esc(it.id)}" value="${esc(sv ?? '')}"></td><td class="n" data-l="Diferença">${dif === null ? '<span class="sm">—</span>' : Math.abs(dif) < 1e-9 ? '<span class="c-grn">ok</span>' : `<b class="c-red">${dif > 0 ? '+' : ''}${num(dif, it.base === 'kg' ? 3 : 0)}</b>`}</td></tr>`).join('')}
-      </tbody></table></div><p class="note">Digite o saldo do Mapa de Existência do SISCOFIS. Diferença = SISCOFIS − sistema: positivo, o SISCOFIS tem mais; negativo, tem menos.</p>`;
+      </tbody></table></div><p class="note">Importe o PDF do Mapa de Existência ou digite o saldo à mão. Atenção à unidade: no SISCOFIS o QS é por quilo e o QR por unidade. Diferença = SISCOFIS − sistema: positivo, o SISCOFIS tem mais; negativo, tem menos.</p>`;
     const grava = patch => S.db.doc('config/siscofis').set({...(S.sis || {}), ...patch}).catch(() => alertMsg('Não foi possível salvar.'));
     document.getElementById('fsd').onchange = e => grava({data:e.target.value});
+    document.getElementById('fsPdf').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if(f) importarMapaExist(f); };
     L.querySelectorAll('[data-sis]').forEach(el => el.onchange = () => { const v = {...((S.sis || {}).valores || {})}; if(el.value.trim() === '') delete v[el.dataset.sis]; else v[el.dataset.sis] = toN(el.value); grava({valores:v}); });
   };
   listFn();
