@@ -500,7 +500,7 @@ const NAV = FUR ? NAV_FUR : [
    {id:'historico', lb:'Histórico', view:'historico', d:'Todos os lançamentos, com filtros e estorno do que foi lançado errado.'}
   ]},
   {id:'siscofis', lb:'SISCOFIS', ic:'file', d:'Pedidos e fator de consumo.', kids:[
-   {id:'pedidos', lb:'Pedidos', view:'pedidos', d:'Pedidos QS (dia) e QR (semana): a situação e o que já foi sacado no período.'},
+   {id:'pedidos', lb:'Pedidos', view:'pedidos', d:'Pedidos QS (dia), QR e Hortifruti (semana): a situação e o que já foi sacado no período.'},
    {id:'repertorio', lb:'Repertório do cardápio', view:'repert', d:'Quais gêneros QR cada prato do cardápio leva. É o que o sistema usa para montar os pedidos QR pelo cardápio.'},
    {id:'fator-consumo', lb:'Fator de consumo', view:'fc', d:'Quanto do fator de consumo do QS já saiu no mês e o prazo do QDAA.'},
    {id:'fisico-siscofis', lb:'Físico x SISCOFIS', view:'fisSis', d:'Saldo do sistema ao lado do Mapa de Existência do SISCOFIS, com a diferença.'}
@@ -616,6 +616,7 @@ function drawPage(){
     const pend = (S.ped || []).filter(x => x.sit === 'Pendente'), atras = pend.filter(x => x.prazo && x.prazo < hoje), breve = pend.filter(x => x.prazo && x.prazo >= hoje && x.prazo <= addD(hoje, 2));
     if(pend.length) tarefas.push(it('pedidos', '', `${pend.length} pedido(s) pendente(s) no SISCOFIS${atras.length ? ` · <b class="c-red">${atras.length} atrasado(s)</b>` : breve.length ? ` · ${breve.length} vence(m) em até 2 dias` : ''}`, atras.length ? 'falta' : 'parcial'));
     { const PQ = pedQRStatus(), atq = PQ.filter(x => x.atraso), fq = PQ.filter(x => !x.k); if(fq.length) tarefas.push(it('pedidos', '', `Pedidos QR: faltam ${fq.length}${atq.length ? ` · <b class="c-red">${atq.length} em atraso</b>` : ''}`, atq.length ? 'falta' : 'parcial')); }
+    { const PH = pedHFStatus(), atq = PH.filter(x => x.atraso), fq = PH.filter(x => !x.k); if(fq.length) tarefas.push(it('pedidos', '', `Pedidos de Hortifruti: faltam ${fq.length}${atq.length ? ` · <b class="c-red">${atq.length} em atraso</b>` : ''}`, atq.length ? 'falta' : 'parcial')); }
     const ents = (S.ent || []).filter(e => e.status !== 'deposito'); if(ents.length) tarefas.push(it('entrada', '', `${ents.length} entrada(s) do 5º B Sup em análise`, 'parcial'));
     const prox = iso(new Date(today().getFullYear(), today().getMonth() + 1, 1)).slice(0, 7), qd = diaUtil(prox, 5), qdAtual = diaUtil(hoje.slice(0, 7), 5);
     const qdaa = hoje <= qdAtual ? qdAtual : qd, faltaQ = Math.round((ymd(qdaa) - today()) / 864e5);
@@ -2653,6 +2654,20 @@ function pedQRStatus(){
   const T = (S.pqr || {}).st || {}, hoje = iso(today());
   return planoPedQR().map(x => { const r = x.n <= 28 ? {k:3, num:'', em:''} : (T[x.n] || {k:0}); const prazo = addD(x.ini, -4); return {...x, ...r, k:r.k || 0, prazo, atraso:!r.k && prazo < hoje}; });
 }
+/* Hortifruti: pedido separado, toda semana (segunda a domingo). Não entra no estoque do depósito. */
+const HF_IDS = new Set('abacaxi abobora abobrinha acelga agriao alface banana batata-doce batata-inglesa berinjela beterraba brocolis caju caqui cebola cenoura chicoria chuchu couve-manteiga couve-flor espinafre inhame-ou-cara jilo laranja limao maca mamao batata-baroa manga maracuja maxixe melancia melao milho-verde moranga morango pepino pimentao quiabo repolho rucula tangerina tomate-in-natura uva vagem mandioca-ou-aipim'.split(' '));
+const hfItens = () => new Set(S.gen.filter(g => HF_IDS.has(g.id) && g.est).map(g => g.est));
+function pedHFStatus(){
+  const T = (S.phf || {}).st || {}, L = []; let d = '2026-01-01', n = 1;
+  while(d <= '2026-12-31'){ let f = d; while(ymd(f).getDay() !== 0 && f < '2026-12-31') f = addD(f, 1); L.push({n, ini:d, fim:f}); d = addD(f, 1); n++; }
+  const hoje = iso(today());
+  return L.map(x => { const r = T[x.n] || {k:0}; const prazo = addD(x.ini, -4); return {...x, ...r, k:r.k || 0, prazo, atraso:!r.k && prazo < hoje}; });
+}
+async function phSet(n, patch, desfazer){
+  const st = {...((S.phf || {}).st || {})}, antes = st[n] ? {...st[n]} : null; st[n] = {...(st[n] || {k:0}), ...patch};
+  try{ await S.db.doc('config/pedhf').set({...(S.phf || {}), st}); }catch(e){ alertMsg('Não foi possível salvar.'); return; }
+  if(desfazer) toastUndo(desfazer, async () => { const s2 = {...((S.phf || {}).st || {})}; if(antes) s2[n] = antes; else delete s2[n]; await S.db.doc('config/pedhf').set({...(S.phf || {}), st:s2}); });
+}
 async function pqSet(n, patch, desfazer){
   const st = {...((S.pqr || {}).st || {})}, antes = st[n] ? {...st[n]} : null; st[n] = {...(st[n] || {k:0}), ...patch};
   try{ await S.db.doc('config/pedqr').set({...(S.pqr || {}), st}); }catch(e){ alertMsg('Não foi possível salvar.'); return; }
@@ -2669,27 +2684,32 @@ const mapaDesfeito = m => String(m.grupo || '').endsWith('-desfeito') || String(
 /* o que saiu de QR para a cozinha na semana do pedido (estoque e mapa, já sem os estornos) */
 function saidasPedido(x){
   const ag = {};
-  S.movs.forEach(m => { const d = m.data || ''; if(d < x.ini || d > x.fim || mapaDesfeito(m)) return; const it = S.itens.get(m.item); if(!it || it.tipo !== 'QR') return;
+  const hfi = hfItens(); S.movs.forEach(m => { const d = m.data || ''; if(d < x.ini || d > x.fim || mapaDesfeito(m)) return; const it = S.itens.get(m.item); if(!it || it.tipo !== 'QR' || hfi.has(it.id)) return;
     let ok = m.tipo === 'saida' && m.destino === 'cozinha'; if(m.tipo === 'estorno'){ const o = S.movs.find(y => y.id === m.ref); ok = !!(o && o.tipo === 'saida' && o.destino === 'cozinha'); }
     if(!ok) return; const a = ag[m.item] = ag[m.item] || {it, q:0, kg:0}, q = -toN(m.qtd), l = S.lotes.get(m.lote); a.q += q; a.kg += it.base === 'kg' ? q : (l && l.peso ? q * toN(l.peso) : 0); });
   return Object.values(ag).filter(a => a.q > 1e-9).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR'));
 }
 /* sugestão de pedido: SISCOFIS (Mapa de Existência) − depósito, dividido pelos pedidos QR que faltam */
 function sugestaoPedidos(){
-  const V = (S.sis || {}).valores || {}, PQ = pedQRStatus().filter(x => !x.k), out = {}, porPed = {}, qs = [];
-  PQ.forEach(x => { porPed[x.n] = []; });
+  const V = (S.sis || {}).valores || {}, PQ = pedQRStatus().filter(x => !x.k), PH = pedHFStatus().filter(x => !x.k), out = {}, porPed = {}, porHF = {}, qs = [];
+  PQ.forEach(x => { porPed[x.n] = []; }); PH.forEach(x => { porHF[x.n] = []; });
   const GR = sisGrupos();
   if(GR){ /* pelo Mapa de Existência importado: cada ficha (ou conjunto de fichas) com o que o depósito tem */
-    const usoCard = planoCardapio().usado;
+    const pcp = planoCardapio(), usoCard = pcp.usado;
     GR.forEach(g0 => { const g = g0.tipo === 'QR' && g0.dif > 0 ? {...g0, dif:Math.round((g0.dif - (usoCard[g0.key] || 0)) * 1000) / 1000, pc:usoCard[g0.key] || 0} : g0; if(Math.abs(g.dif) < 1e-9 || (g0.tipo === 'QR' && g0.dif > 0 && g.dif <= 0)) return;
       if(g.tipo !== 'QR' || g.dif < 0){ qs.push({it:g.it, sis:g.sis, sd:g.sd, dif:g.dif}); return; }
+      if(pcp.hfKeys.has(g.key)){ /* hortifruti: divide nos pedidos de hortifruti que faltam, pelo uso no cardápio */
+        const u = pcp.usoHF[g.key] || {}, pes = PH.map(x => u[x.n] || 0), tot = pes.reduce((a, b) => a + b, 0), w = tot > 0 ? pes.map(p2 => p2 / tot) : PH.map((x, i) => i === 0 ? 1 : 0);
+        let resto = g.dif; const q = w.map((f, i) => { if(i === w.length - 1) return Math.max(0, Math.round(resto * 10) / 10); const v = Math.floor(g.dif * f * 10) / 10; resto -= v; return v; });
+        const it = {...g.it, tipo:'HF'}; out[g.key] = {it, sis:g.sis, sd:g.sd, dif:g.dif, pc:g.pc || 0, pedidos:PH.length, hf:true};
+        PH.forEach((x, i) => { if(q[i] > 0) porHF[x.n].push({it, q:q[i]}); }); return; }
       const gen = g.its.map(it => S.gen.find(x => x.grupo === 'QR' && x.est === it.id)).find(Boolean);
       const pes = PQ.map(x => { if(!gen) return 0; let c = 0; for(let d = x.ini; d <= x.fim; d = addD(d, 1)){ const dd = dayData(d); if((dd.qr || []).includes(gen.id)) c += calcGen(gen, efTot(dd)) || 0; } return c; });
       const tot = pes.reduce((a, b) => a + b, 0), w = tot > 0 ? pes.map(p2 => p2 / tot) : PQ.map(() => 1 / (PQ.length || 1));
       const inteiro = g.un !== 'kg'; let resto = g.dif; const q = w.map((f, i) => { if(i === w.length - 1) return Math.max(0, Math.round(resto * 1000) / 1000); let v = g.dif * f; v = inteiro ? Math.floor(v) : Math.floor(v * 10) / 10; resto -= v; return v; });
       out[g.key] = {it:g.it, sis:g.sis, sd:g.sd, dif:g.dif, pc:g.pc || 0, pedidos:PQ.length};
       PQ.forEach((x, i) => { if(q[i] > 0) porPed[x.n].push({it:g.it, q:q[i]}); }); });
-    return {itens:Object.values(out).sort((a, b) => b.dif - a.dif), porPed, qs};
+    return {itens:Object.values(out).sort((a, b) => b.dif - a.dif), porPed, porHF, qs};
   }
   Object.keys(V).forEach(itId => { const it = S.itens.get(itId); if(!it) return; const sd = resumoItem(it).un || 0, dif = toN(V[itId]) - sd;
     if(Math.abs(dif) < 1e-9) return;
@@ -2702,7 +2722,7 @@ function sugestaoPedidos(){
     out[itId] = {it, sis:toN(V[itId]), sd, dif, pedidos:PQ.length};
     PQ.forEach((x, i) => { if(q[i] > 0) porPed[x.n].push({it, q:q[i]}); });
   });
-  return {itens:Object.values(out), porPed, qs};
+  return {itens:Object.values(out), porPed, porHF, qs};
 }
 /* ===== Cardápio → gêneros QR (repertório) e pedidos QR atrasados ===== */
 const cnrm = t => nrm(String(t || '')).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2774,34 +2794,42 @@ function qPedido(it, calc){
 /* monta os pedidos QR que faltam pelo cardápio. Opções: vai primeiro o que o SISCOFIS tem a mais que o físico; empate, o que vence antes */
 let PC_MEMO = null;
 function planoCardapio(){
-  const chave = [S.arr, S.rep, S.sis, S.movs, S.lotes, S.pqr, S.gen];
+  const chave = [S.arr, S.rep, S.sis, S.movs, S.lotes, S.pqr, S.phf, S.gen];
   if(PC_MEMO && PC_MEMO.k.every((v, i) => v === chave[i])) return PC_MEMO.r;
   CARD_IDX = null; EF_MEDIA = null;
-  const PQ = pedQRStatus().filter(x => !x.k).sort((a, b) => a.n - b.n), GR = sisGrupos() || [], sobra = {}, usado = {};
+  const PQ = pedQRStatus().filter(x => !x.k), PH = pedHFStatus().filter(x => !x.k), GR = sisGrupos() || [], sobra = {}, usado = {}, usoHF = {};
   GR.forEach(g => { sobra[g.key] = g.dif; });
   const grCache = {}, grDoGen = gid => { if(gid in grCache) return grCache[gid]; const g = genById(gid); let r = null;
     if(g && g.est) r = GR.find(x => x.itens.has(g.est)) || null;
     else if(g){ const nm = cnrm(g.nome); r = GR.find(x => !x.its.length && x.nomes.some(n => { const b = cnrm(n.split(' / ')[0]); return b === nm || b.startsWith(nm + ' ') || nm.startsWith(b + ' '); })) || null; }
     return grCache[gid] = r; };
-  const porPed = {}, semCard = [], estim = [], pend = new Map();
-  PQ.forEach(x => { const lin = {};
-    for(let d = x.ini; d <= x.fim; d = addD(d, 1)){
-      const dg = dayGens(d); if(!dg){ semCard.push(d); continue; }
-      dg.pend.forEach(t => { const k = cnrm(t); const p = pend.get(k) || {txt:t, n:0, dias:[]}; p.n++; if(p.dias.length < 3) p.dias.push(d); pend.set(k, p); });
-      const t = efDia(d); if(t.est) estim.push(d); const feitos = new Set();
-      dg.slots.forEach(s => { const alts = s.alts.map(genById).filter(g => g && g.qt); if(!alts.length) return;
-        let g = alts[0];
-        if(alts.length > 1){ const sc = alts.map(a => { const gr = grDoGen(a.id), lo = a.est ? primeiroLote(a.est) : null; return {a, s:gr ? sobra[gr.key] : -1e9, v:lo ? (lo.l.validade || '9999') : '9999'}; });
-          sc.sort((p, q) => (q.s - p.s) || p.v.localeCompare(q.v)); g = sc[0].a; }
-        if(feitos.has(g.id)) return; feitos.add(g.id);
-        const calc = calcGen(g, t); if(!(calc > 0)) return;
-        const it0 = g.est && S.itens.get(g.est), cv = it0 ? qPedido(it0, calc) : {q:Math.floor(calc * 10) / 10}, q = cv.q; if(!(q > 0)) return;
-        const it = it0 && cv.kg ? {...it0, base:'kg', nome:it0.nome + ' (sem peso do pacote: em kg)'} : it0;
-        const gr = grDoGen(g.id); if(gr){ sobra[gr.key] -= q; usado[gr.key] = (usado[gr.key] || 0) + q; }
-        const k = it ? it.id + (cv.kg ? ':kg' : '') : 'g:' + g.id;
-        const a = lin[k] = lin[k] || {it:it || {id:k, nome:g.nome, base:'kg', tipo:'QR', siscofis:gr ? gr.fichas.join(', ') : ''}, q:0, dias:new Set()}; a.q += q; a.dias.add(d); }); }
-    porPed[x.n] = Object.values(lin).map(a => ({...a, q:Math.round(a.q * 1000) / 1000, dias:[...a.dias]})).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); });
-  const r = {porPed, semCard, estim, pend:[...pend.values()].sort((a, b) => b.n - a.n), usado};
+  const porPed = {}, porHF = {}, semCard = [], estim = [], pend = new Map(), linQ = {}, linH = {};
+  const dMapa = (S.sis || {}).data || '', todos = [...PQ, ...PH]; if(!todos.length) return PC_MEMO = {k:chave, r:{porPed, porHF, semCard, estim, pend:[], usado, usoHF, hfKeys:new Set()}}, PC_MEMO.r;
+  const d0 = todos.reduce((a, x) => x.ini < a ? x.ini : a, '9999'), d1 = todos.reduce((a, x) => x.fim > a ? x.fim : a, '');
+  for(let d = d0; d <= d1; d = addD(d, 1)){
+    const wq = PQ.find(x => d >= x.ini && d <= x.fim), wh = PH.find(x => d >= x.ini && d <= x.fim); if(!wq && !wh) continue;
+    const dg = dayGens(d); if(!dg){ semCard.push(d); continue; }
+    dg.pend.forEach(t => { const k = cnrm(t); const p = pend.get(k) || {txt:t, n:0, dias:[]}; p.n++; if(p.dias.length < 3) p.dias.push(d); pend.set(k, p); });
+    const t = efDia(d); if(t.est) estim.push(d); const feitos = new Set();
+    dg.slots.forEach(s => { const alts = s.alts.map(genById).filter(g => g && g.qt); if(!alts.length) return;
+      let g = alts[0];
+      if(alts.length > 1){ const sc = alts.map(a => { const gr = grDoGen(a.id), lo = a.est ? primeiroLote(a.est) : null; return {a, s:gr ? sobra[gr.key] : -1e9, v:lo ? (lo.l.validade || '9999') : '9999'}; });
+        sc.sort((p, q) => (q.s - p.s) || p.v.localeCompare(q.v)); g = sc[0].a; }
+      if(feitos.has(g.id)) return; feitos.add(g.id);
+      const hf = HF_IDS.has(g.id), w = hf ? wh : wq; if(!w) return;
+      const calc = calcGen(g, t); if(!(calc > 0)) return;
+      const it0 = !hf && g.est && S.itens.get(g.est), cv = it0 ? qPedido(it0, calc) : {q:Math.round(calc * 10) / 10}; let q = cv.q; if(!(q > 0)) return;
+      const it = it0 && cv.kg ? {...it0, base:'kg', nome:it0.nome + ' (sem peso do pacote: em kg)'} : it0;
+      const gr = grDoGen(g.id);
+      /* até a data do Mapa de Existência o pedido não passa do que o SISCOFIS tem a mais que o físico: assim, feitos os pedidos, SISCOFIS e físico batem */
+      if(gr && dMapa && d <= dMapa){ const lim = Math.max(0, sobra[gr.key]); if(q > lim) q = it && it.base !== 'kg' ? Math.floor(lim) : Math.floor(lim * 10) / 10; if(!(q > 0)) return; } if(gr){ sobra[gr.key] -= q; usado[gr.key] = (usado[gr.key] || 0) + q; if(hf){ const u = usoHF[gr.key] = usoHF[gr.key] || {}; u[w.n] = (u[w.n] || 0) + q; } }
+      const L = (hf ? linH : linQ)[w.n] = (hf ? linH : linQ)[w.n] || {}, k = it ? it.id + (cv.kg ? ':kg' : '') : 'g:' + g.id;
+      const a = L[k] = L[k] || {it:it || {id:k, nome:g.nome, base:'kg', tipo:hf ? 'HF' : 'QR', siscofis:gr ? gr.fichas.join(', ') : ''}, q:0, dias:new Set()}; a.q += q; a.dias.add(d); });
+  }
+  const fecha = L => Object.values(L || {}).map(a => ({...a, q:Math.round(a.q * 1000) / 1000, dias:[...a.dias]})).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR'));
+  PQ.forEach(x => { porPed[x.n] = fecha(linQ[x.n]); }); PH.forEach(x => { porHF[x.n] = fecha(linH[x.n]); });
+  const hfKeys = new Set(); HF_IDS.forEach(id => { const gr = grDoGen(id); if(gr) hfKeys.add(gr.key); });
+  const r = {porPed, porHF, semCard, estim, pend:[...pend.values()].sort((a, b) => b.n - a.n), usado, usoHF, hfKeys};
   PC_MEMO = {k:chave, r}; return r;
 }
 /* ---- Cardápios do ano (consulta) ---- */
@@ -2859,7 +2887,7 @@ VIEWS.repert = p => {
 
 VIEWS.pedidos = p => {
   if(!A.pqf) A.pqf = 'abertos'; if(!A.pqt) A.pqt = 'QS';
-  pg.innerHTML = `${head(p)}<div id="st">${status()}</div><div class="tabs" style="margin:0 0 10px">${[['QS','QS (por dia)'],['QR','QR (por semana)'],['EV','Eventos']].map(([k, t]) => `<button data-pqt="${k}" class="${A.pqt === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+  pg.innerHTML = `${head(p)}<div id="st">${status()}</div><div class="tabs" style="margin:0 0 10px">${[['QS','QS (por dia)'],['QR','QR (por semana)'],['HF','Hortifruti (por semana)'],['EV','Eventos']].map(([k, t]) => `<button data-pqt="${k}" class="${A.pqt === k ? 'on' : ''}">${t}</button>`).join('')}</div>
     <div class="tabs" style="margin:0 0 14px">${[['abertos','Em andamento'],['todos','Todos']].map(([k, t]) => `<button data-pqf="${k}" class="${A.pqf === k ? 'on' : ''}">${t}</button>`).join('')}</div><div id="list"></div><div class="err" id="ferr"></div>`;
   pg.querySelectorAll('[data-pqt]').forEach(b => b.onclick = () => { A.pqt = b.dataset.pqt; drawPage(); });
   const kpis = (n, atr) => `<div class="kpis"><div><b class="c-red">${n(0)}</b><span>pendentes</span></div><div><b class="c-amb">${n(1)}</b><span>na caixa do Fiscal</span></div><div><b class="c-blu">${n(2)}</b><span>aceitos pelo Fiscal</span></div><div><b class="c-grn">${n(3)}</b><span>liberados</span></div><div><b class="${atr ? 'c-red' : ''}">${atr}</b><span>em atraso</span></div></div>`;
@@ -2880,6 +2908,13 @@ VIEWS.pedidos = p => {
       L.innerHTML = kpis(n, all.filter(e => !((e.ped || {}).k) && (e.data || '') < hoje).length) + `<div class="card"><div class="dl">${evs.map(e => { const k = (e.ped || {}).k || 0; return `<button class="dli" data-evgo2="${esc(e.id)}"><span class="${PQ_COR[k]}" style="min-width:12px">●</span><span><b>${esc(evTxt(e))}</b> · ${br(e.data)}<br><span class="sm ${PQ_COR[k]}">${PQ_SIT[k]}</span></span>${ico('chev')}</button>`; }).join('') || '<p class="sm">Nenhum pedido de evento.</p>'}</div></div>`;
       return;
     }
+    if(A.pqt === 'HF'){
+      const PH = pedHFStatus(), pc = planoCardapio(), n = k => PH.filter(x => x.k === k).length, lista = (A.pqf === 'todos' ? PH : PH.filter(x => x.k < 3)).slice().reverse();
+      L.innerHTML = kpis(n, PH.filter(x => x.atraso).length) + `<div class="card"><div class="dl">${lista.map(x => `<button class="dli" data-phf="${x.n}"><span class="${PQ_COR[x.k]}" style="min-width:12px">●</span><span><b>Hortifruti ${x.n}</b> · ${br(x.ini).slice(0, 5)} a ${br(x.fim).slice(0, 5)}${x.num ? ` · nº ${esc(x.num)}` : ''}<br><span class="sm ${PQ_COR[x.k]}">${PQ_SIT[x.k]}${x.atraso ? ' · <b class="c-red">atrasado</b>' : !x.k ? ' · fazer até ' + br(x.prazo).slice(0, 5) : ''}${(l => l && l.length ? ` · ${l.length} item(ns) pelo cardápio` : '')(pc.porHF[x.n])}</span></span>${ico('chev')}</button>`).join('') || '<p class="sm">Nenhum pedido em andamento.</p>'}</div></div>
+      <p class="note">Hortifruti (frutas, legumes, verduras e aipim) vai num pedido separado, um por semana (segunda a domingo), porque estraga e não entra no estoque do depósito. A lista sai do cardápio da semana.</p>`;
+      L.querySelectorAll('[data-phf]').forEach(b => b.onclick = () => phDlg(b.dataset.phf));
+      return;
+    }
     const PQ = pedQRStatus(), sug = sugestaoPedidos();
     const n = k => PQ.filter(x => x.k === k).length, atr = PQ.filter(x => x.atraso).length;
     const lista = A.pqf === 'todos' ? PQ : PQ.filter(x => x.k < 3);
@@ -2889,7 +2924,7 @@ VIEWS.pedidos = p => {
   };
   listFn();
 };
-function previstoSemana(x){ const ag = {}; for(let d = x.ini; d <= x.fim; d = addD(d, 1)) previsto(d, 'QR').forEach(r => { const a = ag[r.it.id] = ag[r.it.id] || {it:r.it, q:0}; a.q += r.q; }); return Object.values(ag).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); }
+function previstoSemana(x){ const ag = {}, hfi = hfItens(); for(let d = x.ini; d <= x.fim; d = addD(d, 1)) previsto(d, 'QR').filter(r => !hfi.has(r.it.id)).forEach(r => { const a = ag[r.it.id] = ag[r.it.id] || {it:r.it, q:0}; a.q += r.q; }); return Object.values(ag).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); }
 function pqDlg(n){
   const x = pedQRStatus().find(y => y.n === +n); if(!x) return; const sug = sugestaoPedidos().porPed[x.n] || [];
   openDlg(`Pedido ${x.n} · ${br(x.ini).slice(0, 5)} a ${br(x.fim).slice(0, 5)}`, `<p class="sm" style="margin:0 0 10px">Situação: <b class="${PQ_COR[x.k]}">${PQ_SIT[x.k]}</b>${x.em ? ` · desde ${br(x.em.slice(0, 10))}` : ''}${x.atraso ? ' · <b class="c-red">atrasado</b>' : ''}</p>
@@ -2907,6 +2942,23 @@ function pqDlg(n){
   document.getElementById('pqCop').onclick = ev => { const sai = saidasPedido(x); let l = sai;
     if(!sai.length){ const ag = {}; [...(planoCardapio().porPed[x.n] || previstoSemana(x)), ...sug].forEach(r => { const a = ag[r.it.id] = ag[r.it.id] || {it:r.it, q:0}; a.q += r.q; }); l = Object.values(ag).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); }
     copiaRel(ev.target, relTxt(`Pedido SISCOFIS · QR ${x.n} · ${br(x.ini)} a ${br(x.fim)}${sai.length ? '' : ' (cardápio + acerto do Mapa de Existência)'}`, l)); };
+}
+function phDlg(n){
+  const x = pedHFStatus().find(y => y.n === +n); if(!x) return; const pc = planoCardapio(), pv = pc.porHF[x.n] || [], sug = sugestaoPedidos().porHF[x.n] || [];
+  const sc = pc.semCard.filter(d => d >= x.ini && d <= x.fim), es = pc.estim.filter(d => d >= x.ini && d <= x.fim), kg = r => num(r.q, 1) + ' kg';
+  openDlg(`Hortifruti ${x.n} · ${br(x.ini).slice(0, 5)} a ${br(x.fim).slice(0, 5)}`, `<p class="sm" style="margin:0 0 10px">Situação: <b class="${PQ_COR[x.k]}">${PQ_SIT[x.k]}</b>${x.em ? ` · desde ${br(x.em.slice(0, 10))}` : ''}${x.atraso ? ' · <b class="c-red">atrasado</b>' : ''}</p>
+    <div class="steps2">${PQ_SIT.map((t, i) => `<span class="${i <= x.k ? 'on' : ''}">${t}</span>`).join('')}</div>
+    <label class="sm" style="display:block;margin:12px 0">Nº do pedido no SISCOFIS<input id="phNum" value="${esc(x.num || '')}"></label>
+    <h3 style="margin:10px 0 6px;font-size:15px">Pelo cardápio da semana</h3>${sc.length ? `<p class="sm c-red" style="margin:0 0 6px">Sem cardápio: ${sc.map(d => br(d).slice(0, 5)).join(', ')} (pendente).</p>` : ''}${es.length ? `<p class="sm c-amb" style="margin:0 0 6px">Efetivo estimado pela média em ${es.length} dia(s) sem vale.</p>` : ''}
+    ${pv.length ? `<div class="tbl"><table><tbody>${pv.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n"><b>${kg(r)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Nada de hortifruti lido no cardápio desta semana.</p>'}
+    <h3 style="margin:14px 0 6px;font-size:15px">Acerto pelo Mapa de Existência</h3>${sug.length ? `<div class="tbl"><table><tbody>${sug.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n"><b>${kg(r)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Nada a acertar nesta semana.</p>'}<div class="err" id="ferr"></div>`,
+    `<button class="btn" id="phCop">Copiar relação</button>${x.k > 0 ? '<button class="btn" id="phVolta">Voltar uma etapa</button>' : ''}<button class="btn" data-close>Fechar</button>${x.k < 3 ? `<button class="btn pri" id="phVai">${x.k === 0 ? 'Confirmar pedido feito' : 'Passar para ' + PQ_SIT[x.k + 1]}</button>` : ''}`);
+  const num2 = () => document.getElementById('phNum').value.trim();
+  const vai = document.getElementById('phVai'); if(vai) vai.onclick = async () => { dlg.close(); await phSet(x.n, {k:x.k + 1, num:num2(), em:new Date().toISOString()}, `Hortifruti ${x.n}: ${PQ_SIT[x.k + 1]}`); };
+  const vo = document.getElementById('phVolta'); if(vo) vo.onclick = async () => { dlg.close(); await phSet(x.n, {k:x.k - 1, num:num2()}, `Hortifruti ${x.n} voltou para ${PQ_SIT[x.k - 1]}`); };
+  document.getElementById('phNum').onchange = () => phSet(x.n, {num:num2()});
+  document.getElementById('phCop').onclick = ev => { const ag = {}; [...pv, ...sug].forEach(r => { const k = r.it.siscofis || r.it.nome, a = ag[k] = ag[k] || {it:{...r.it, base:'kg'}, q:0}; a.q += r.q; });
+    copiaRel(ev.target, relTxt(`Pedido SISCOFIS · Hortifruti ${x.n} · ${br(x.ini)} a ${br(x.fim)}`, Object.values(ag).map(a => ({...a, q:Math.round(a.q * 10) / 10})).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')))); };
 }
 /* 5º dia útil do mês seguinte (sem contar feriados) */
 function diaUtil(ym, n){ let d = ym + '-01', k = 0; for(;;){ const w = ymd(d).getDay(); if(w !== 0 && w !== 6){ k++; if(k === n) return d; } d = addD(d, 1); } }
@@ -3019,7 +3071,7 @@ function fisSisGrupos(L, GR, q){
   const semFicha = [...S.itens.values()].filter(it => !GR.some(g => g.itens.has(it.id)) && toN(sisSaldo(it)) > 0).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   const fs = g => g.fichas.map(f => `<span class="fich">${esc(f)}</span>`).join(' ');
   L.innerHTML = `<div class="stats"><div class="stat"><b>${br(S.sis.data)}</b><span>Mapa de Existência</span></div><div class="stat"><b class="c-red">${mais.length}</b><span>SISCOFIS com mais que o físico</span></div><div class="stat"><b class="c-amb">${menos.length}</b><span>físico com mais que o SISCOFIS</span></div><div class="stat"><b class="c-amb">${semFicha.length}</b><span>no depósito sem ficha</span></div></div>
-    ${sg.itens.length ? `<details class="card" style="margin:0 0 12px" open><summary><b>Pedidos QR para acertar o SISCOFIS</b> <span class="sm">· ${sg.itens.length} fichas em ${sg.itens[0].pedidos} pedidos que faltam</span></summary><p class="sm" style="margin:8px 0">O que o SISCOFIS tem a mais que o físico e ainda sobra depois dos pedidos montados pelo cardápio. Essa sobra é dividida nos pedidos QR que faltam (aparece em SISCOFIS › Pedidos, em cada pedido, como "Acerto pelo Mapa de Existência").</p><div class="tbl"><table><thead><tr><th>Ficha</th><th>Item</th><th class="n">SISCOFIS</th><th class="n">Físico</th><th class="n">Já no cardápio</th><th class="n">Acerto a dividir</th></tr></thead><tbody>${sg.itens.map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)}</td><td class="n">${num(x.sis, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${num(x.sd, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${x.pc ? num(x.pc, x.it.base === 'kg' ? 1 : 0) : '—'}</td><td class="n"><b>${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${x.it.base === 'kg' ? 'kg' : 'un'}</b></td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    ${sg.itens.length ? `<details class="card" style="margin:0 0 12px" open><summary><b>Pedidos para acertar o SISCOFIS</b> <span class="sm">· ${sg.itens.length} fichas</span></summary><p class="sm" style="margin:8px 0">O que o SISCOFIS tem a mais que o físico e ainda sobra depois dos pedidos montados pelo cardápio. Essa sobra é dividida nos pedidos que faltam: QR nos pedidos QR, hortifruti nos pedidos de Hortifruti (aparece em SISCOFIS › Pedidos, em cada pedido, como "Acerto pelo Mapa de Existência").</p><div class="tbl"><table><thead><tr><th>Ficha</th><th>Item</th><th class="n">SISCOFIS</th><th class="n">Físico</th><th class="n">Já no cardápio</th><th class="n">Acerto a dividir</th></tr></thead><tbody>${sg.itens.map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)}${x.hf ? ' <span class="sm">hortifruti</span>' : ''}</td><td class="n">${num(x.sis, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${num(x.sd, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${x.pc ? num(x.pc, x.it.base === 'kg' ? 1 : 0) : '—'}</td><td class="n"><b>${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${x.it.base === 'kg' ? 'kg' : 'un'}</b></td></tr>`).join('')}</tbody></table></div></details>` : ''}
     ${sg.qs.length ? `<details class="card" style="margin:0 0 12px"><summary><b>Conferir à parte</b> <span class="sm">· ${sg.qs.length} (QS, ração, ou físico com mais que o SISCOFIS)</span></summary><div class="tbl" style="margin-top:8px"><table><thead><tr><th>Ficha</th><th>Item</th><th class="n">SISCOFIS</th><th class="n">Físico</th><th class="n">Diferença</th></tr></thead><tbody>${sg.qs.sort((a, b) => a.dif - b.dif).map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)} <span class="sm">${esc(x.it.tipo || '')}</span></td><td class="n">${num(x.sis, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${num(x.sd, x.it.base === 'kg' ? 1 : 0)}</td><td class="n ${x.dif < 0 ? 'c-amb' : 'c-red'}"><b>${x.dif > 0 ? '+' : ''}${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${x.it.base === 'kg' ? 'kg' : 'un'}</b></td></tr>`).join('')}</tbody></table></div><p class="sm" style="margin:8px 0 0">QS: o pedido é por dia pelo saque; aqui só mostra a diferença. Negativo: o depósito tem mais que o SISCOFIS (sobra sem constar).</p></details>` : ''}
     ${semFicha.length ? `<details class="card" style="margin:0 0 12px"><summary><b>No depósito, sem ficha no SISCOFIS</b> <span class="sm">· ${semFicha.length}</span></summary><p class="sm" style="margin:8px 0">Têm saldo no físico e não estão em nenhuma ficha do Mapa de Existência.</p><div class="tbl"><table><tbody>${semFicha.map(it => `<tr><td>${esc(it.nome)} <span class="sm">${esc(it.tipo || '')}</span></td><td class="n">${num(sisSaldo(it), it.base === 'kg' || it.tipo === 'QS' ? 2 : 0)} ${it.base === 'kg' || it.tipo === 'QS' ? 'kg' : 'un'}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     <div class="bar" style="margin:0 0 12px;flex-wrap:wrap"><span class="sm grow">Diferença = SISCOFIS − físico. QS em kg; QR em unidade.</span><label class="btn" style="cursor:pointer">Importar outro Mapa (PDF)<input type="file" id="fsPdf" accept="application/pdf" hidden></label></div>
@@ -3758,6 +3810,7 @@ document.addEventListener('gas-login', () => { drawTree(); if(FUR) go(location.h
   db.doc('config/acessos').onSnapshot(s => { S.acc = s.exists ? s.data() : {}; refresh(); }, onErr);
   db.collection('contagens').onSnapshot(s => { S.cont = s.docs.map(d => ({id:d.id, ...d.data()})); refresh(); }, onErr);
   db.doc('config/pedqr').onSnapshot(s => { S.pqr = s.exists ? s.data() : {}; refresh(); }, onErr);
+  db.doc('config/pedhf').onSnapshot(s => { S.phf = s.exists ? s.data() : {}; refresh(); }, onErr);
   db.collection('pedidos').onSnapshot(s => { S.ped = s.docs.map(d => ({id:d.id, ...d.data()})); refresh(); }, onErr);
   db.doc('config/siscofis').onSnapshot(s => { S.sis = s.exists ? s.data() : {}; refresh(); }, onErr);
   db.doc('config/repert').onSnapshot(s => { S.rep = s.exists ? s.data() : {}; refresh(); }, onErr);
