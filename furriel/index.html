@@ -475,6 +475,7 @@ const NAV = FUR ? NAV_FUR : [
  {grp:'Dia a dia', items:[
   {id:'arr-dia', lb:'Vale diário', ic:'users', view:'arrDia', arr:1, d:'Efetivo de cada companhia pelo vale do furriel, quem já mandou e o contato dos furriéis.'},
   {id:'arr-cardapio', lb:'Cardápio', ic:'cal', view:'arrCard', arr:1, d:'Cardápio do dia e os gêneros QS e QR usados.'},
+  {id:'cardapios-ano', lb:'Cardápios do ano', ic:'cal', view:'cardAno', arr:1, d:'Todos os cardápios de janeiro a dezembro, só para consulta. Semanas sem cardápio aparecem como pendentes.'},
   {id:'arr-mapas', lb:'Mapas QS e QR', ic:'map', view:'arrMapa', arr:1, d:'Mapas pela IRPSAEx para conferir e imprimir. O saque é feito em Saque do dia.'},
   {id:'arr-vales', lb:'Vale total', ic:'print', view:'arrVales', arr:1, d:'Vale total do dia, somando todas as companhias, para imprimir.'},
   {id:'arr-proc', lb:'Consolidação', ic:'check', view:'proc', arr:1, d:'Documentos de cada dia e semana. O check só aparece quando você marcar concluído.'},
@@ -500,6 +501,7 @@ const NAV = FUR ? NAV_FUR : [
   ]},
   {id:'siscofis', lb:'SISCOFIS', ic:'file', d:'Pedidos e fator de consumo.', kids:[
    {id:'pedidos', lb:'Pedidos', view:'pedidos', d:'Pedidos QS (dia) e QR (semana): a situação e o que já foi sacado no período.'},
+   {id:'repertorio', lb:'Repertório do cardápio', view:'repert', d:'Quais gêneros QR cada prato do cardápio leva. É o que o sistema usa para montar os pedidos QR pelo cardápio.'},
    {id:'fator-consumo', lb:'Fator de consumo', view:'fc', d:'Quanto do fator de consumo do QS já saiu no mês e o prazo do QDAA.'},
    {id:'fisico-siscofis', lb:'Físico x SISCOFIS', view:'fisSis', d:'Saldo do sistema ao lado do Mapa de Existência do SISCOFIS, com a diferença.'}
   ]}
@@ -2678,13 +2680,14 @@ function sugestaoPedidos(){
   PQ.forEach(x => { porPed[x.n] = []; });
   const GR = sisGrupos();
   if(GR){ /* pelo Mapa de Existência importado: cada ficha (ou conjunto de fichas) com o que o depósito tem */
-    GR.forEach(g => { if(Math.abs(g.dif) < 1e-9) return;
+    const usoCard = planoCardapio().usado;
+    GR.forEach(g0 => { const g = g0.tipo === 'QR' && g0.dif > 0 ? {...g0, dif:Math.round((g0.dif - (usoCard[g0.key] || 0)) * 1000) / 1000, pc:usoCard[g0.key] || 0} : g0; if(Math.abs(g.dif) < 1e-9 || (g0.tipo === 'QR' && g0.dif > 0 && g.dif <= 0)) return;
       if(g.tipo !== 'QR' || g.dif < 0){ qs.push({it:g.it, sis:g.sis, sd:g.sd, dif:g.dif}); return; }
       const gen = g.its.map(it => S.gen.find(x => x.grupo === 'QR' && x.est === it.id)).find(Boolean);
       const pes = PQ.map(x => { if(!gen) return 0; let c = 0; for(let d = x.ini; d <= x.fim; d = addD(d, 1)){ const dd = dayData(d); if((dd.qr || []).includes(gen.id)) c += calcGen(gen, efTot(dd)) || 0; } return c; });
       const tot = pes.reduce((a, b) => a + b, 0), w = tot > 0 ? pes.map(p2 => p2 / tot) : PQ.map(() => 1 / (PQ.length || 1));
       const inteiro = g.un !== 'kg'; let resto = g.dif; const q = w.map((f, i) => { if(i === w.length - 1) return Math.max(0, Math.round(resto * 1000) / 1000); let v = g.dif * f; v = inteiro ? Math.floor(v) : Math.floor(v * 10) / 10; resto -= v; return v; });
-      out[g.key] = {it:g.it, sis:g.sis, sd:g.sd, dif:g.dif, pedidos:PQ.length};
+      out[g.key] = {it:g.it, sis:g.sis, sd:g.sd, dif:g.dif, pc:g.pc || 0, pedidos:PQ.length};
       PQ.forEach((x, i) => { if(q[i] > 0) porPed[x.n].push({it:g.it, q:q[i]}); }); });
     return {itens:Object.values(out).sort((a, b) => b.dif - a.dif), porPed, qs};
   }
@@ -2701,6 +2704,159 @@ function sugestaoPedidos(){
   });
   return {itens:Object.values(out), porPed, qs};
 }
+/* ===== Cardápio → gêneros QR (repertório) e pedidos QR atrasados ===== */
+const cnrm = t => nrm(String(t || '')).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+/* prato (como escrito no cardápio, sem acento) -> gêneros QR do tabelar. "+" separa ingredientes; "|" separa opções (o sistema escolhe). Vazio = só QS. */
+const REPERT_PADRAO = {
+  'cafe':'', 'leite':'', 'arroz':'', 'feijao':'', 'arrozfeijao':'', 'macarrao':'', 'carne':'', 'carne moida':'', 'carne de panela':'', 'carne bovina':'', 'frango':'', 'peixe':'', 'tilapia':'', 'lombo':'', 'pernil':'', 'porco':'', 'carne de porco':'', 'coxa':'', 'sobrecoxa':'', 'coxa sobrecoxa':'', 'bife':'', 'file':'', 'churrasco':'', 'almondega':'', 'isca':'', 'iscas':'', 'peito de frango':'',
+  'geleia':'geleia', 'iogurte':'iogurte', 'leite fermentado':'iogurte|bebida-lactea', 'achocolatado':'qr-achocolatado-em-po',
+  'biscoito':'qr-biscoito|biscoitos-doces|biscoitos-salgados|qr-biscoito-amanteigado|qr-biscoito-cream-cracker|qr-biscoito-champanhe', 'bicoito':'qr-biscoito|biscoitos-doces|biscoitos-salgados|qr-biscoito-amanteigado|qr-biscoito-cream-cracker|qr-biscoito-champanhe', 'biscoio':'qr-biscoito|biscoitos-doces|biscoitos-salgados|qr-biscoito-amanteigado|qr-biscoito-cream-cracker|qr-biscoito-champanhe',
+  'biscoito champagne':'qr-biscoito-champanhe', 'biscoito maisena':'biscoitos-doces',
+  'paes':'pao-frances-ou-de-sal', 'sucrilhos':'flocos-de-milho-qr', 'granola':'granola',
+  'presunto':'presunto', 'mortadela':'mortadela', 'apresuntado':'qr-apresuntado', 'peito de peru':'peito-de-peru', 'queijo':'queijos', 'queijo minas':'queijos', 'salame':'salame',
+  'frutas da estacao':'banana|maca|mamao|melancia|tangerina|laranja|abacaxi|manga|melao|uva|caqui|maracuja|morango', 'futas da estacao':'banana|maca|mamao|melancia|tangerina|laranja|abacaxi|manga|melao|uva|caqui|maracuja|morango', 'frutas':'banana|maca|mamao|melancia|tangerina|laranja|abacaxi|manga|melao|uva|caqui|maracuja|morango',
+  'pao de queijo':'pao-de-queijo', 'mingau de aveia':'flocos-de-aveia', 'mingal de aveia':'flocos-de-aveia', 'mingal aveia':'flocos-de-aveia', 'batata palha':'batata-palha',
+  'gelatina':'gelatina|qr-gelatina-de-laranja|qr-gelatina-de-limao|qr-gelatina-de-morango|qr-gelatina-de-pessego|qr-gelatina-de-tangerina|qr-gelatina-de-uva',
+  'pudim':'pudim|qr-pudim-de-chocolate|qr-pudim-de-coco|qr-pudim-de-leite-condensado|qr-pudim-de-morango|qr-pudim-de-coco-sem-leite', 'pudim de chocolate':'qr-pudim-de-chocolate', 'pudim de coco':'qr-pudim-de-coco',
+  'pessego':'qr-pessego-em-calda', 'figo':'qr-figo-em-calda', 'ameixa':'qr-ameixa-em-calda', 'flan':'flan-mingau', 'fla':'flan-mingau',
+  'suco':'polpa-de-fruta', 'suco de polpa':'polpa-de-fruta', 'suco polpa':'polpa-de-fruta', 'canjica':'canjica-de-milho', 'quirera':'quirera-de-milho', 'sagu':'sagu-qr',
+  'maionese':'maionese', 'hamburguer':'hamburguer-de-carne + pao-de-hamburguer', 'hamburgao':'hamburguer-de-carne + pao-de-hamburguer', 'x salada':'hamburguer-de-carne + pao-de-hamburguer + alface + tomate-in-natura',
+  'cachorro quente':'salsicha + pao-de-cachorro-quente', 'carrocho quente':'salsicha + pao-de-cachorro-quente', 'dogao':'salsicha + pao-de-cachorro-quente', 'doguinho':'salsicha + pao-de-cachorro-quente',
+  'calabresa':'linguica-calabresa-ou-paio', 'acebolada':'cebola', 'acebolado':'cebola', 'bacon':'bacon', 'ovo mexido':'ovos-de-galinha',
+  'refrigerante':'refrigerante', 'sorvete':'sorvete', 'bananada':'qr-bananada', 'doce de banana':'qr-bananada', 'goiabada':'goiabada|doce-em-pasta', 'doce de amendoim':'amendoim', 'pacoca':'amendoim',
+  'farofa':'qr-farinha-de-mandioca|farinha-de-milho-flocada-ou-biju', 'farofa de milho':'farinha-de-milho-flocada-ou-biju', 'farofa de couve':'qr-farinha-de-mandioca|farinha-de-milho-flocada-ou-biju + couve-manteiga', 'frarofa':'qr-farinha-de-mandioca|farinha-de-milho-flocada-ou-biju',
+  'strogonoff':'creme-de-leite + catchup + mostarda', 'mostarda':'mostarda', 'mel':'qr-mel', 'shoyu':'molho-shoyu', 'shooyu':'molho-shoyu', 'shoyo':'molho-shoyu',
+  'sugo':'tomate-molho', 'bolonhesa':'tomate-molho', 'lasanha':'massa-para-lasanha-e-canelone + queijos + presunto', 'pastel':'massa-folhada', 'mini pastel':'massa-folhada',
+  'vinagrete':'tomate-in-natura + cebola + pimentao + vinagre-de-vinho', 'tabule':'trigo-para-quibe', 'quibe':'trigo-para-quibe', 'grao de bico':'grao-de-bico', 'seleta de legumes':'seleta-de-legumes', 'chantilly':'chantilly',
+  'creme de abobora':'abobora', 'batata':'batata-inglesa', 'batata doce':'batata-doce', 'jardineira':'batata-inglesa + cenoura + ervilha-em-conserva', 'aipim':'mandioca-ou-aipim', 'mandioca':'mandioca-ou-aipim',
+  'pimentao recheado':'pimentao', 'creme de milho':'milho-verde-em-conserva'
+};
+const repert = () => ({...REPERT_PADRAO, ...(((S.rep || {}).chaves) || {})});
+const repSlots = v => String(v || '').split('+').map(x => x.split('|').map(y => y.trim()).filter(Boolean)).filter(a => a.length);
+/* cardápio do dia: o lançado no arranchamento (prep) ou o semanal guardado no sistema */
+let CARD_IDX = null;
+function cardDia(ds){
+  const dd = dayData(ds); if(dd.prep && Object.values(dd.prep).some(a => a && a.length)) return dd.prep;
+  if(!CARD_IDX){ CARD_IDX = {}; const C = window.__CARDAPIOS || {}; Object.values(C).forEach(w => (w.datas || []).forEach((d, i) => { if(i > 6 && CARD_IDX[d]) return; const col = r => (w.m[r] || [])[i];
+    const pega = (a, b) => { const l = []; for(let r = a; r < b; r++){ const v = col(r); if(v && v !== '-') l.push(v); } return l; }; CARD_IDX[d] = {cafe:pega(0, 6), almoco:pega(6, 12), ceia:pega(12, 18)}; })); }
+  return CARD_IDX[ds] || null;
+}
+const REFEI = [['cafe', 'Café'], ['almoco', 'Almoço'], ['ceia', 'Jantar']];
+/* lê uma linha do cardápio: quais pratos do repertório aparecem */
+function lerCelula(txt, R){
+  const out = [];
+  String(txt || '').split(/[\/&]|\s+e\s+(?=[A-ZÀ-Ú])/).forEach(parte => { const t = ' ' + cnrm(parte) + ' '; if(t.trim() === '') return;
+    let ks = Object.keys(R).filter(k => k && t.includes(' ' + k + ' ')); ks = ks.filter(k => !ks.some(k2 => k2 !== k && k2.includes(k)));
+    const util = ks.filter(k => R[k]), soQS = ks.length && !util.length && ks.some(k => t.trim() === k);
+    out.push({txt:parte.trim(), ks, ok:util.length > 0 || soQS || (ks.length > 0 && t.trim().split(' ').length <= 2)}); });
+  return out;
+}
+function dayGens(ds){
+  const cd = cardDia(ds); if(!cd) return null; const R = repert(), slots = [], pend = [];
+  REFEI.forEach(([k]) => (cd[k] || []).forEach(cel => lerCelula(cel, R).forEach(p => { if(!p.ok) pend.push(p.txt); p.ks.forEach(k2 => repSlots(R[k2]).forEach(alts => slots.push({alts, txt:p.txt, k:k2}))); })));
+  return {slots, pend};
+}
+/* efetivo de dias sem vale: média dos dias com efetivo (dias úteis e fim de semana separados) */
+let EF_MEDIA = null;
+function efDia(ds){
+  const t = efTot(dayData(ds)); if(t.m) return {...t, est:false};
+  if(!EF_MEDIA){ const ac = {u:[0, 0, 0, 0], f:[0, 0, 0, 0]}; Object.values(S.arr || {}).forEach(m => Object.keys((m && m.dias) || {}).forEach(d => { const x = efTot(dayData(d)); if(!x.m) return; const w = new Date(d + 'T12:00').getDay(), a = ac[w === 0 || w === 6 ? 'f' : 'u']; a[0] += x.c; a[1] += x.a; a[2] += x.j; a[3]++; }));
+    EF_MEDIA = {}; ['u', 'f'].forEach(k => { const a = ac[k], n = a[3] || 1; EF_MEDIA[k] = {c:Math.round(a[0] / n), a:Math.round(a[1] / n), j:Math.round(a[2] / n)}; }); }
+  const w = new Date(ds + 'T12:00').getDay(), e = EF_MEDIA[w === 0 || w === 6 ? 'f' : 'u']; return {...e, m:Math.max(e.c, e.a, e.j), est:true};
+}
+/* quantidade para o pedido (não depende de ter estoque): pacotes inteiros pelo peso do pacote; sem peso cadastrado, vai em kg */
+function qPedido(it, calc){
+  if(it.base === 'kg') return {q:Math.max(1, Math.floor(calc + 1e-9))};
+  const l = lotesDo(it.id).filter(x => toN(x.peso) > 0).sort((a, b) => (b.criado || '').localeCompare(a.criado || ''))[0];
+  if(!l) return {q:Math.round(calc * 10) / 10, kg:true};
+  return {q:Math.max(1, Math.floor(calc / toN(l.peso) + 1e-9))};
+}
+/* monta os pedidos QR que faltam pelo cardápio. Opções: vai primeiro o que o SISCOFIS tem a mais que o físico; empate, o que vence antes */
+let PC_MEMO = null;
+function planoCardapio(){
+  const chave = [S.arr, S.rep, S.sis, S.movs, S.lotes, S.pqr, S.gen];
+  if(PC_MEMO && PC_MEMO.k.every((v, i) => v === chave[i])) return PC_MEMO.r;
+  CARD_IDX = null; EF_MEDIA = null;
+  const PQ = pedQRStatus().filter(x => !x.k).sort((a, b) => a.n - b.n), GR = sisGrupos() || [], sobra = {}, usado = {};
+  GR.forEach(g => { sobra[g.key] = g.dif; });
+  const grCache = {}, grDoGen = gid => { if(gid in grCache) return grCache[gid]; const g = genById(gid); let r = null;
+    if(g && g.est) r = GR.find(x => x.itens.has(g.est)) || null;
+    else if(g){ const nm = cnrm(g.nome); r = GR.find(x => !x.its.length && x.nomes.some(n => { const b = cnrm(n.split(' / ')[0]); return b === nm || b.startsWith(nm + ' ') || nm.startsWith(b + ' '); })) || null; }
+    return grCache[gid] = r; };
+  const porPed = {}, semCard = [], estim = [], pend = new Map();
+  PQ.forEach(x => { const lin = {};
+    for(let d = x.ini; d <= x.fim; d = addD(d, 1)){
+      const dg = dayGens(d); if(!dg){ semCard.push(d); continue; }
+      dg.pend.forEach(t => { const k = cnrm(t); const p = pend.get(k) || {txt:t, n:0, dias:[]}; p.n++; if(p.dias.length < 3) p.dias.push(d); pend.set(k, p); });
+      const t = efDia(d); if(t.est) estim.push(d); const feitos = new Set();
+      dg.slots.forEach(s => { const alts = s.alts.map(genById).filter(g => g && g.qt); if(!alts.length) return;
+        let g = alts[0];
+        if(alts.length > 1){ const sc = alts.map(a => { const gr = grDoGen(a.id), lo = a.est ? primeiroLote(a.est) : null; return {a, s:gr ? sobra[gr.key] : -1e9, v:lo ? (lo.l.validade || '9999') : '9999'}; });
+          sc.sort((p, q) => (q.s - p.s) || p.v.localeCompare(q.v)); g = sc[0].a; }
+        if(feitos.has(g.id)) return; feitos.add(g.id);
+        const calc = calcGen(g, t); if(!(calc > 0)) return;
+        const it0 = g.est && S.itens.get(g.est), cv = it0 ? qPedido(it0, calc) : {q:Math.floor(calc * 10) / 10}, q = cv.q; if(!(q > 0)) return;
+        const it = it0 && cv.kg ? {...it0, base:'kg', nome:it0.nome + ' (sem peso do pacote: em kg)'} : it0;
+        const gr = grDoGen(g.id); if(gr){ sobra[gr.key] -= q; usado[gr.key] = (usado[gr.key] || 0) + q; }
+        const k = it ? it.id + (cv.kg ? ':kg' : '') : 'g:' + g.id;
+        const a = lin[k] = lin[k] || {it:it || {id:k, nome:g.nome, base:'kg', tipo:'QR', siscofis:gr ? gr.fichas.join(', ') : ''}, q:0, dias:new Set()}; a.q += q; a.dias.add(d); }); }
+    porPed[x.n] = Object.values(lin).map(a => ({...a, q:Math.round(a.q * 1000) / 1000, dias:[...a.dias]})).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); });
+  const r = {porPed, semCard, estim, pend:[...pend.values()].sort((a, b) => b.n - a.n), usado};
+  PC_MEMO = {k:chave, r}; return r;
+}
+/* ---- Cardápios do ano (consulta) ---- */
+VIEWS.cardAno = p => {
+  if(A.cam === undefined) A.cam = +iso(today()).slice(5, 7) - 1;
+  pg.innerHTML = `${head(p)}<div class="tabs" style="margin:0 0 14px;flex-wrap:wrap">${MESES_L.map((m, i) => `<button data-cam="${i}" class="${A.cam === i ? 'on' : ''}">${m.slice(0, 3)}</button>`).join('')}</div><div id="list"></div>`;
+  pg.querySelectorAll('[data-cam]').forEach(b => b.onclick = () => { A.cam = +b.dataset.cam; drawPage(); });
+  listFn = () => {
+    CARD_IDX = null; const L = document.getElementById('list'), ano = 2026, m = A.cam, ini = iso(new Date(ano, m, 1)), fim = addD(iso(new Date(ano, m + 1, 1)), -1);
+    let seg = ini; while(new Date(seg + 'T12:00').getDay() !== 1) seg = addD(seg, -1);
+    const sem = []; for(let s = seg; s <= fim; s = addD(s, 7)) sem.push(s);
+    const R = repert();
+    L.innerHTML = sem.map(s => { const ds = [...Array(7)].map((_, i) => addD(s, i)), cds = ds.map(cardDia), n = cds.filter(Boolean).length;
+      const st = n === 7 ? '<span class="chip c-grn">lançado</span>' : n ? `<span class="chip c-amb">${n} de 7 dias</span>` : '<span class="chip c-red">pendente</span>';
+      const cel = (cd, k) => (cd && cd[k] || []).map(x => { const lc = lerCelula(x, R), ok = lc.every(y => y.ok); return `<div${ok ? '' : ' class="c-amb" title="Sem repertório: defina em SISCOFIS › Repertório do cardápio"'}>${esc(x)}</div>`; }).join('') || '<span class="sm">—</span>';
+      return `<details class="card" style="margin:0 0 10px"${s <= iso(today()) && addD(s, 6) >= iso(today()) ? ' open' : ''}><summary><b>Semana ${br(s).slice(0, 5)} a ${br(addD(s, 6)).slice(0, 5)}</b> ${st}</summary>
+        ${n ? `<div class="tbl" style="margin-top:10px"><table class="cardt"><thead><tr><th></th>${ds.map(d => `<th>${dsem(d)} ${br(d).slice(0, 5)}</th>`).join('')}</tr></thead><tbody>
+        ${REFEI.map(([k, t]) => `<tr><td><b>${t}</b></td>${cds.map(cd => `<td style="font-size:13px;vertical-align:top;min-width:120px">${cel(cd, k)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        <p class="sm" style="margin:8px 0 0">Em amarelo: prato sem repertório (o sistema ainda não sabe os gêneros QR dele).</p>` : '<p class="sm" style="margin:10px 0 0">Sem cardápio desta semana. Mande a foto do cardápio físico ou o pedido feito para completar.</p>'}</details>`; }).join('');
+  };
+  listFn();
+};
+/* ---- Repertório: prato do cardápio -> gêneros QR ---- */
+VIEWS.repert = p => {
+  pg.innerHTML = `${head(p)}<div id="list"></div><div class="err" id="ferr"></div>`;
+  listFn = () => {
+    const L = document.getElementById('list'), R = repert(), U = ((S.rep || {}).chaves) || {}, pc = planoCardapio();
+    const nomeG = id => (genById(id) || {}).nome || id, txtV = v => v === '' ? '<span class="sm">só QS (sem QR)</span>' : repSlots(v).map(a => esc(a.map(nomeG).join(' ou '))).join(' <b>+</b> ');
+    const chaves = Object.keys(R).sort();
+    L.innerHTML = `<div class="stats"><div class="stat"><b class="${pc.pend.length ? 'c-amb' : 'c-grn'}">${pc.pend.length}</b><span>pratos sem repertório nos pedidos que faltam</span></div><div class="stat"><b>${chaves.length}</b><span>pratos no repertório</span></div><div class="stat"><b class="${pc.semCard.length ? 'c-red' : 'c-grn'}">${pc.semCard.length}</b><span>dias sem cardápio</span></div></div>
+      ${pc.pend.length ? `<div class="card" style="margin:0 0 14px"><h2>Pratos sem repertório</h2><p class="sm" style="margin:0 0 8px">Aparecem no cardápio dos pedidos que faltam e o sistema ainda não sabe quais gêneros QR levam. Defina uma vez e vale para todos.</p><div class="tbl"><table><tbody>${pc.pend.map((x, i) => `<tr><td>${esc(x.txt)}</td><td class="sm">${x.n}× · ${x.dias.map(d => br(d).slice(0, 5)).join(', ')}</td><td style="text-align:right"><button class="btn" data-rpn="${i}">Definir</button></td></tr>`).join('')}</tbody></table></div></div>` : ''}
+      <details class="card"><summary><b>Repertório</b> <span class="sm">· ${chaves.length} pratos</span></summary><div class="bar" style="margin:10px 0"><button class="btn" id="rpNovo">Novo prato</button></div><div class="tbl"><table><tbody>${chaves.map(k => `<tr><td><b>${esc(k)}</b>${k in U ? '' : ' <span class="sm">padrão</span>'}</td><td>${txtV(R[k])}</td><td style="text-align:right;white-space:nowrap"><button class="btn" data-rpe="${esc(k)}">Editar</button></td></tr>`).join('')}</tbody></table></div>
+      <p class="sm" style="margin:8px 0 0">O nome do prato é procurado dentro do texto do cardápio (sem acento). "+" separa ingredientes; "ou" são opções: o sistema escolhe o que o SISCOFIS tem mais a mais que o físico e, empatando, o que vence antes.</p></details>`;
+    const dlgRep = (k0, v0) => { const gens = S.gen.filter(g => g.grupo === 'QR').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      const txt0 = v0 === '' ? '' : repSlots(v0).map(a => a.map(nomeG).join(' | ')).join(' + ');
+      openDlg('Repertório', `<div class="fg"><label class="full">Prato (como aparece no cardápio)<input id="rpK" value="${esc(k0)}"></label>
+        <label class="full">Gêneros QR <input id="rpV" list="rpG" value="${esc(txt0)}" placeholder="ex.: CREME DE LEITE + CATCHUP + MOSTARDA"></label></div><datalist id="rpG">${gens.map(g => `<option value="${esc(g.nome)}">`).join('')}</datalist>
+        <label class="opt" style="margin:8px 0 0"><input type="checkbox" id="rpQS"${v0 === '' ? ' checked' : ''}> Só QS (não leva QR)</label>
+        <p class="sm" style="margin:8px 0 0">Use <b>+</b> entre ingredientes e <b>|</b> entre opções (ex.: FARINHA DE MANDIOCA | FARINHA DE MILHO FLOCADA OU BIJU + BACON). Pode escrever só uma parte do nome do prato, como "barbecue", que vale para todos os pratos com essa palavra.</p><div class="err" id="rpErr"></div>`,
+        `${k0 && k0 in U ? '<button class="btn" id="rpDel">Excluir</button>' : ''}<button class="btn" data-close>Cancelar</button><button class="btn pri" id="rpOk">Salvar</button>`);
+      const salva = async (k, v) => { const ch = {...(((S.rep || {}).chaves) || {})}; if(v === null) delete ch[k]; else ch[k] = v; try{ await S.db.doc('config/repert').set({...(S.rep || {}), chaves:ch}); dlg.close(); }catch(e){ document.getElementById('rpErr').textContent = 'Não foi possível salvar.'; } };
+      document.getElementById('rpOk').onclick = () => { const k = cnrm(document.getElementById('rpK').value); if(!k){ document.getElementById('rpErr').textContent = 'Escreva o prato.'; return; }
+        if(document.getElementById('rpQS').checked) return salva(k, '');
+        const porNome = new Map(gens.map(g => [cnrm(g.nome), g.id])), err = [];
+        const v = document.getElementById('rpV').value.split('+').map(s => s.split('|').map(x => { const id = porNome.get(cnrm(x)); if(!id && x.trim()) err.push(x.trim()); return id; }).filter(Boolean).join('|')).filter(Boolean).join(' + ');
+        if(err.length){ document.getElementById('rpErr').textContent = 'Não achei no tabelar: ' + err.join(', '); return; } if(!v){ document.getElementById('rpErr').textContent = 'Escreva os gêneros ou marque "Só QS".'; return; }
+        salva(k, v); };
+      const del = document.getElementById('rpDel'); if(del) del.onclick = () => salva(k0, null); };
+    L.querySelectorAll('[data-rpn]').forEach(b => b.onclick = () => dlgRep(cnrm(pc.pend[+b.dataset.rpn].txt), undefined));
+    L.querySelectorAll('[data-rpe]').forEach(b => b.onclick = () => dlgRep(b.dataset.rpe, R[b.dataset.rpe]));
+    document.getElementById('rpNovo').onclick = () => dlgRep('', undefined);
+  };
+  listFn();
+};
+
 VIEWS.pedidos = p => {
   if(!A.pqf) A.pqf = 'abertos'; if(!A.pqt) A.pqt = 'QS';
   pg.innerHTML = `${head(p)}<div id="st">${status()}</div><div class="tabs" style="margin:0 0 10px">${[['QS','QS (por dia)'],['QR','QR (por semana)'],['EV','Eventos']].map(([k, t]) => `<button data-pqt="${k}" class="${A.pqt === k ? 'on' : ''}">${t}</button>`).join('')}</div>
@@ -2739,7 +2895,8 @@ function pqDlg(n){
   openDlg(`Pedido ${x.n} · ${br(x.ini).slice(0, 5)} a ${br(x.fim).slice(0, 5)}`, `<p class="sm" style="margin:0 0 10px">Situação: <b class="${PQ_COR[x.k]}">${PQ_SIT[x.k]}</b>${x.em ? ` · desde ${br(x.em.slice(0, 10))}` : ''}${x.atraso ? ' · <b class="c-red">atrasado</b>' : ''}</p>
     <div class="steps2">${PQ_SIT.map((t, i) => `<span class="${i <= x.k ? 'on' : ''}">${t}</span>`).join('')}</div>
     <label class="sm" style="display:block;margin:12px 0">Nº do pedido no SISCOFIS<input id="pqNum" value="${esc(x.num || '')}"${x.n <= 28 ? ' disabled' : ''}></label>
-    ${(pv => pv.length ? `<h3 style="margin:10px 0 6px;font-size:15px">Previsto pelo cardápio da semana</h3><div class="tbl"><table><tbody>${pv.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n">${pedHtml(r)}</td></tr>`).join('')}</tbody></table></div>` : '')(previstoSemana(x))}
+    ${(() => { const pc = planoCardapio(), pv = pc.porPed[x.n] || previstoSemana(x), sc = pc.semCard.filter(d => d >= x.ini && d <= x.fim), es = pc.estim.filter(d => d >= x.ini && d <= x.fim);
+      return `<h3 style="margin:10px 0 6px;font-size:15px">Pelo cardápio da semana</h3>${sc.length ? `<p class="sm c-red" style="margin:0 0 6px">Sem cardápio: ${sc.map(d => br(d).slice(0, 5)).join(', ')} (pendente).</p>` : ''}${es.length ? `<p class="sm c-amb" style="margin:0 0 6px">Efetivo estimado pela média em ${es.length} dia(s) sem vale.</p>` : ''}${pv.length ? `<div class="tbl"><table><tbody>${pv.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n">${pedHtml(r)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Nada de QR lido no cardápio desta semana.</p>'}`; })()}
     <h3 style="margin:10px 0 6px;font-size:15px">Saiu no Saque do dia nesta semana</h3>${(sai => sai.length ? `<div class="tbl"><table><tbody>${sai.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n">${pedHtml(r)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Nenhum saque de QR para a cozinha com dia de uso nesta semana.</p>')(saidasPedido(x))}
     <h3 style="margin:14px 0 6px;font-size:15px">Acerto pelo Mapa de Existência</h3>${sug.length ? `<div class="tbl"><table><tbody>${sug.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n"><b>${r.it.base === 'kg' ? num(r.q) + ' kg' : num(r.q, 0) + ' un'}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Sem sugestão ainda: ela aparece quando o Mapa de Existência estiver lançado em Físico x SISCOFIS.</p>'}<div class="err" id="ferr"></div>`,
     `<button class="btn" id="pqCop">Copiar relação</button>${x.k > 0 && x.n > 28 ? '<button class="btn" id="pqVolta">Voltar uma etapa</button>' : ''}<button class="btn" data-close>Fechar</button>${x.k < 3 && x.n > 28 ? `<button class="btn pri" id="pqVai">${x.k === 0 ? 'Confirmar pedido feito' : 'Passar para ' + PQ_SIT[x.k + 1]}</button>` : ''}`);
@@ -2747,7 +2904,9 @@ function pqDlg(n){
   const vai = document.getElementById('pqVai'); if(vai) vai.onclick = async () => { dlg.close(); await pqSet(x.n, {k:x.k + 1, num:num2(), em:new Date().toISOString()}, `Pedido ${x.n}: ${PQ_SIT[x.k + 1]}`); };
   const vo = document.getElementById('pqVolta'); if(vo) vo.onclick = async () => { dlg.close(); await pqSet(x.n, {k:x.k - 1, num:num2()}, `Pedido ${x.n} voltou para ${PQ_SIT[x.k - 1]}`); };
   const ni = document.getElementById('pqNum'); ni.onchange = () => pqSet(x.n, {num:num2()});
-  document.getElementById('pqCop').onclick = ev => { const sai = saidasPedido(x), l = sai.length ? sai : previstoSemana(x); copiaRel(ev.target, relTxt(`Pedido SISCOFIS · QR ${x.n} · ${br(x.ini)} a ${br(x.fim)}${sai.length ? '' : ' (previsto pelo cardápio)'}`, l)); };
+  document.getElementById('pqCop').onclick = ev => { const sai = saidasPedido(x); let l = sai;
+    if(!sai.length){ const ag = {}; [...(planoCardapio().porPed[x.n] || previstoSemana(x)), ...sug].forEach(r => { const a = ag[r.it.id] = ag[r.it.id] || {it:r.it, q:0}; a.q += r.q; }); l = Object.values(ag).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); }
+    copiaRel(ev.target, relTxt(`Pedido SISCOFIS · QR ${x.n} · ${br(x.ini)} a ${br(x.fim)}${sai.length ? '' : ' (cardápio + acerto do Mapa de Existência)'}`, l)); };
 }
 /* 5º dia útil do mês seguinte (sem contar feriados) */
 function diaUtil(ym, n){ let d = ym + '-01', k = 0; for(;;){ const w = ymd(d).getDay(); if(w !== 0 && w !== 6){ k++; if(k === n) return d; } d = addD(d, 1); } }
@@ -2860,7 +3019,7 @@ function fisSisGrupos(L, GR, q){
   const semFicha = [...S.itens.values()].filter(it => !GR.some(g => g.itens.has(it.id)) && toN(sisSaldo(it)) > 0).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   const fs = g => g.fichas.map(f => `<span class="fich">${esc(f)}</span>`).join(' ');
   L.innerHTML = `<div class="stats"><div class="stat"><b>${br(S.sis.data)}</b><span>Mapa de Existência</span></div><div class="stat"><b class="c-red">${mais.length}</b><span>SISCOFIS com mais que o físico</span></div><div class="stat"><b class="c-amb">${menos.length}</b><span>físico com mais que o SISCOFIS</span></div><div class="stat"><b class="c-amb">${semFicha.length}</b><span>no depósito sem ficha</span></div></div>
-    ${sg.itens.length ? `<details class="card" style="margin:0 0 12px" open><summary><b>Pedidos QR para acertar o SISCOFIS</b> <span class="sm">· ${sg.itens.length} fichas em ${sg.itens[0].pedidos} pedidos que faltam</span></summary><p class="sm" style="margin:8px 0">O que o SISCOFIS tem a mais que o físico e precisa sair nos pedidos QR que faltam. A divisão por pedido segue o uso no cardápio de cada semana (sem uso, divide igual) e aparece em SISCOFIS › Pedidos, em cada pedido.</p><div class="tbl"><table><thead><tr><th>Ficha</th><th>Item</th><th class="n">SISCOFIS</th><th class="n">Físico</th><th class="n">Pedir no total</th></tr></thead><tbody>${sg.itens.map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)}</td><td class="n">${num(x.sis, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${num(x.sd, x.it.base === 'kg' ? 1 : 0)}</td><td class="n"><b>${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${x.it.base === 'kg' ? 'kg' : 'un'}</b></td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    ${sg.itens.length ? `<details class="card" style="margin:0 0 12px" open><summary><b>Pedidos QR para acertar o SISCOFIS</b> <span class="sm">· ${sg.itens.length} fichas em ${sg.itens[0].pedidos} pedidos que faltam</span></summary><p class="sm" style="margin:8px 0">O que o SISCOFIS tem a mais que o físico e ainda sobra depois dos pedidos montados pelo cardápio. Essa sobra é dividida nos pedidos QR que faltam (aparece em SISCOFIS › Pedidos, em cada pedido, como "Acerto pelo Mapa de Existência").</p><div class="tbl"><table><thead><tr><th>Ficha</th><th>Item</th><th class="n">SISCOFIS</th><th class="n">Físico</th><th class="n">Já no cardápio</th><th class="n">Acerto a dividir</th></tr></thead><tbody>${sg.itens.map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)}</td><td class="n">${num(x.sis, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${num(x.sd, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${x.pc ? num(x.pc, x.it.base === 'kg' ? 1 : 0) : '—'}</td><td class="n"><b>${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${x.it.base === 'kg' ? 'kg' : 'un'}</b></td></tr>`).join('')}</tbody></table></div></details>` : ''}
     ${sg.qs.length ? `<details class="card" style="margin:0 0 12px"><summary><b>Conferir à parte</b> <span class="sm">· ${sg.qs.length} (QS, ração, ou físico com mais que o SISCOFIS)</span></summary><div class="tbl" style="margin-top:8px"><table><thead><tr><th>Ficha</th><th>Item</th><th class="n">SISCOFIS</th><th class="n">Físico</th><th class="n">Diferença</th></tr></thead><tbody>${sg.qs.sort((a, b) => a.dif - b.dif).map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)} <span class="sm">${esc(x.it.tipo || '')}</span></td><td class="n">${num(x.sis, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${num(x.sd, x.it.base === 'kg' ? 1 : 0)}</td><td class="n ${x.dif < 0 ? 'c-amb' : 'c-red'}"><b>${x.dif > 0 ? '+' : ''}${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${x.it.base === 'kg' ? 'kg' : 'un'}</b></td></tr>`).join('')}</tbody></table></div><p class="sm" style="margin:8px 0 0">QS: o pedido é por dia pelo saque; aqui só mostra a diferença. Negativo: o depósito tem mais que o SISCOFIS (sobra sem constar).</p></details>` : ''}
     ${semFicha.length ? `<details class="card" style="margin:0 0 12px"><summary><b>No depósito, sem ficha no SISCOFIS</b> <span class="sm">· ${semFicha.length}</span></summary><p class="sm" style="margin:8px 0">Têm saldo no físico e não estão em nenhuma ficha do Mapa de Existência.</p><div class="tbl"><table><tbody>${semFicha.map(it => `<tr><td>${esc(it.nome)} <span class="sm">${esc(it.tipo || '')}</span></td><td class="n">${num(sisSaldo(it), it.base === 'kg' || it.tipo === 'QS' ? 2 : 0)} ${it.base === 'kg' || it.tipo === 'QS' ? 'kg' : 'un'}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     <div class="bar" style="margin:0 0 12px;flex-wrap:wrap"><span class="sm grow">Diferença = SISCOFIS − físico. QS em kg; QR em unidade.</span><label class="btn" style="cursor:pointer">Importar outro Mapa (PDF)<input type="file" id="fsPdf" accept="application/pdf" hidden></label></div>
@@ -3601,6 +3760,7 @@ document.addEventListener('gas-login', () => { drawTree(); if(FUR) go(location.h
   db.doc('config/pedqr').onSnapshot(s => { S.pqr = s.exists ? s.data() : {}; refresh(); }, onErr);
   db.collection('pedidos').onSnapshot(s => { S.ped = s.docs.map(d => ({id:d.id, ...d.data()})); refresh(); }, onErr);
   db.doc('config/siscofis').onSnapshot(s => { S.sis = s.exists ? s.data() : {}; refresh(); }, onErr);
+  db.doc('config/repert').onSnapshot(s => { S.rep = s.exists ? s.data() : {}; refresh(); }, onErr);
   db.collection('demandas').onSnapshot(s => { S.dem = s.docs.map(d => ({id:d.id, ...d.data()})); refresh(); }, onErr);
   db.collection('tarefas').onSnapshot(s => { S.tarefas = s.docs.map(d => ({id:d.id, ...d.data()})); refresh(); }, onErr);
   db.collection('feitos').onSnapshot(s => { const m = {}; s.docs.forEach(d => { m[d.id] = d.data(); }); S.feitos = m; refresh(); }, onErr);
