@@ -2676,6 +2676,18 @@ function saidasPedido(x){
 function sugestaoPedidos(){
   const V = (S.sis || {}).valores || {}, PQ = pedQRStatus().filter(x => !x.k), out = {}, porPed = {}, qs = [];
   PQ.forEach(x => { porPed[x.n] = []; });
+  const GR = sisGrupos();
+  if(GR){ /* pelo Mapa de Existência importado: cada ficha (ou conjunto de fichas) com o que o depósito tem */
+    GR.forEach(g => { if(Math.abs(g.dif) < 1e-9) return;
+      if(g.tipo !== 'QR' || g.dif < 0){ qs.push({it:g.it, sis:g.sis, sd:g.sd, dif:g.dif}); return; }
+      const gen = g.its.map(it => S.gen.find(x => x.grupo === 'QR' && x.est === it.id)).find(Boolean);
+      const pes = PQ.map(x => { if(!gen) return 0; let c = 0; for(let d = x.ini; d <= x.fim; d = addD(d, 1)){ const dd = dayData(d); if((dd.qr || []).includes(gen.id)) c += calcGen(gen, efTot(dd)) || 0; } return c; });
+      const tot = pes.reduce((a, b) => a + b, 0), w = tot > 0 ? pes.map(p2 => p2 / tot) : PQ.map(() => 1 / (PQ.length || 1));
+      const inteiro = g.un !== 'kg'; let resto = g.dif; const q = w.map((f, i) => { if(i === w.length - 1) return Math.max(0, Math.round(resto * 1000) / 1000); let v = g.dif * f; v = inteiro ? Math.floor(v) : Math.floor(v * 10) / 10; resto -= v; return v; });
+      out[g.key] = {it:g.it, sis:g.sis, sd:g.sd, dif:g.dif, pedidos:PQ.length};
+      PQ.forEach((x, i) => { if(q[i] > 0) porPed[x.n].push({it:g.it, q:q[i]}); }); });
+    return {itens:Object.values(out).sort((a, b) => b.dif - a.dif), porPed, qs};
+  }
   Object.keys(V).forEach(itId => { const it = S.itens.get(itId); if(!it) return; const sd = resumoItem(it).un || 0, dif = toN(V[itId]) - sd;
     if(Math.abs(dif) < 1e-9) return;
     if(it.tipo === 'QS' || dif < 0){ qs.push({it, sis:toN(V[itId]), sd, dif}); return; }
@@ -2791,41 +2803,79 @@ function sisSugere(f){
     if(!best || sc > best.sc) best = {sc, it}; }
   return best ? best.it : null;
 }
+/* ficha do SISCOFIS -> itens do depósito (vários com +). '-' = não é do depósito; vazio = gênero sem item no depósito */
+const MAP_PADRAO = Object.fromEntries('07007:adocante|078722533:adocante|07008:agua|07240:agua|07010101:lagarto|07010102:pernil|0724:pernil|070116:wafer-morango|07012:farinha-de-milho|07031:biscoito-salgado+biscoito-cream-cracker|07206:biscoito-salgado+biscoito-cream-cracker|0790205:biscoito-salgado+biscoito-cream-cracker|07036:cafe|07037:caldo-de-carne|07904:caldo-de-carne|07039:canela-em-po|07048:cereja-em-calda|07049:cha|07302:cha|07051:cogumelo-fatiado|07219:cogumelo-fatiado|07057:colorau|07062:creme-de-leite|074177843:creme-de-leite|0784535:creme-de-leite|07065:macarrao|07067:farinha-de-mandioca|072222:farinha-de-mandioca|07070:farinha-de-trigo|07553:farinha-de-trigo|07071:feijao-preto|07075:gelatina-colorida+gelatina-de-frutas-vermelhas+gelatina-de-laranja+gelatina-de-limao+gelatina-de-morango+gelatina-de-pessego+gelatina-de-tangerina+gelatina-de-uva|07077:geleia-de-goiaba|07078:achocolatado-liquido|07082:leite-de-coco|07083:leite-condensado|07084:chocolate-granulado|07085:leite-em-po|07091:lombo-suino|076616966:lombo-suino|07094:maionese|07097:margarina|07099:cha-mate|07106:molho-ingles|07108:mortadela|07109:mostarda|07110:oleo|07111:oregano|07701:oregano|07845:oregano|07115:pao-frances-congelado|07123:suco-de-polpa-sabores|07221:suco-de-polpa-sabores|07598:suco-de-polpa-sabores|0784466:suco-de-polpa-sabores|07126:presunto|07352:presunto|07128:queijo-mucarela|07354:queijo-mucarela|07137:requeijao|07312:requeijao|07140:sal-fino|07141:salsicha|07149:catchup|07589:catchup|07703:catchup|071600:racao-r2|07162:molho-de-tomate|07163:cereal-de-milho|071662626:vinagre-branco|07839:vinagre-de-uva|07173:achocolatado-em-po|07175:flan-de-baunilha+flan-de-chocolate+flan-de-coco+flan-de-leite-condensado+flan-de-morango|07183:fermento-quimico|07188:peito-de-frango|07298:coxa-e-sobrecoxa|07193:coracao-da-alcatra|07253:coxao-mole|072996:patinho|07195:granola|07207:molho-de-pimenta|07209:biscoito-maisena|07920:biscoito-maisena|07216:bananada|078531127:bananada|07222:uva-passa|07224:azeitona|07325:azeitona|07842:azeitona|07912:azeitona|072336:manteiga|7101:manteiga|07234:fermento-biologico|07326:fermento-biologico|07235:tilapia|07246:arroz|07255:suco-de-laranja+suco-de-limao+suco-de-framboesa|0748555:suco-de-laranja+suco-de-limao+suco-de-framboesa|07267:figo-em-calda|0727:pao-de-queijo|07348:pao-de-queijo|07275:milho-verde|07288:chocolate-meio-amargo|07836:chocolate-meio-amargo|07311:hamburguer|07671:hamburguer|07315:farinha-de-rosca|07316:trigo-para-quibe|073256:pepino-em-conserva|0733:manjericao|07335:peito-de-peru|07347:fuba|073512:pudim-de-chocolate|07991:pudim-de-coco|078422521:pudim-de-baunilha+pudim-de-leite+pudim-de-leite-condensado+pudim-de-morango+pudim-de-coco-sem-leite|0741477:amendoim|07651:amendoim|075569:acucar|075304:vinho|075317:vinho|075318:vinho|075319:vinho|075320:vinho|075321:vinho|075322:vinho|075323:vinho|075324:vinho|07540:quirera|07552:pessego-em-calda|074528525:gotas-de-chocolate|074552:atum+atum-ralado|07484744:tomilho-em-grao|07502:sal-grosso|07599:paprica-doce|076329:bacon|0765236:alecrim|07699:grao-de-bico|07741310:goiabada|07837:goiabada|078412431:sagu|07843122:ovo|07847717:ameixa-em-calda|07850:alcaparra|07857:aveia|07864:molho-shoyu|078643112:biscoito-amanteigado|07906:amido-de-milho|07907:cravo-da-india|07914:abacaxi-em-calda|800357:essencia-de-baunilha+aroma-alimenticio|0701111:-|0701112:-|0701114:-|07290:-|074456:-|074845:-|031010:'.split('|').map(x => x.split(':')));
+/* saldo comparável ao SISCOFIS: QS em kg, QR em unidade */
+const sisSaldo = it => { const r = resumoItem(it); return it.base === 'kg' ? r.un : it.tipo === 'QS' ? r.kg : r.un; };
+const sisIds = v => Array.isArray(v) ? v : v === '-' ? '-' : String(v || '').split('+').map(x => x.trim()).filter(Boolean);
+function sisGrupos(){
+  const mp = (S.sis || {}).mapa; if(!mp || !mp.length) return null;
+  const pai = {}, ach = x => { while(pai[x] !== x){ pai[x] = pai[pai[x]]; x = pai[x]; } return x; }, une = (a, b) => { pai[a] ??= a; pai[b] ??= b; pai[ach(a)] = ach(b); };
+  const rows = mp.filter(x => x.i !== '-');
+  rows.forEach(x => { const f = 'f:' + x.f; pai[f] ??= f; sisIds(x.i).forEach(id => { if(S.itens.get(id)) une(f, 'i:' + id); }); });
+  const G = new Map();
+  rows.forEach(x => { const k = ach('f:' + x.f); if(!G.has(k)) G.set(k, {key:k, fichas:[], nomes:[], itens:new Set(), sis:0}); const g = G.get(k); g.fichas.push(x.f); g.nomes.push(x.n); g.sis += toN(x.q); sisIds(x.i).forEach(id => { if(S.itens.get(id)) g.itens.add(id); }); });
+  return [...G.values()].map(g => { const its = [...g.itens].map(id => S.itens.get(id)), sd = its.reduce((a, it) => a + toN(sisSaldo(it)), 0);
+    const tipo = its.some(it => it.tipo === 'QS') ? 'QS' : its.some(it => it.tipo === 'RAÇÃO') ? 'RAÇÃO' : 'QR', un = tipo === 'QS' || (its.length && its.every(it => it.base === 'kg')) ? 'kg' : 'un';
+    const nome = its.length ? its.map(it => it.nome).join(' + ') : g.nomes[0].split(' / ')[0];
+    return {...g, its, sd:Math.round(sd * 1000) / 1000, tipo, un, nome, sisNome:g.nomes[0], dif:Math.round((g.sis - sd) * 1000) / 1000,
+      it:{id:g.key, nome, siscofis:g.fichas.join(', '), base:un, tipo}}; }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
 async function importarMapaExist(file){
   openDlg('Mapa de Existência', '<p class="sm" style="margin:0">Lendo o PDF…</p>');
   let r; try{ r = parseMapaExist(await lerPdfItens(file)); }catch(e){ openDlg('Mapa de Existência', '<p class="err">Não consegui ler esse PDF.</p>', '<button class="btn" data-close>Fechar</button>'); return; }
   if(!r.fichas.length){ openDlg('Mapa de Existência', '<p class="err">Não achei fichas nesse PDF. Confira se é o Mapa de Existência do SISCOFIS.</p>', '<button class="btn" data-close>Fechar</button>'); return; }
   const ant = (S.sis || {}).map || {}, porNome = new Map([...S.itens.values()].map(it => [nrm(it.nome).toUpperCase(), it]));
   const byFicha = new Map(); [...S.itens.values()].forEach(it => String(it.siscofis || '').split(/[,;\s]+/).filter(Boolean).forEach(f => byFicha.set(f, it)));
-  r.fichas.forEach(f => { const a = ant[f.ficha]; f.it = a === '-' ? null : a && S.itens.get(a) || byFicha.get(f.ficha) || (a === '-' ? null : sisSugere(f)); f.ign = a === '-'; });
+  r.fichas.forEach(f => { let v = ant[f.ficha]; if(v === undefined) v = MAP_PADRAO[f.ficha];
+    if(v === undefined){ const b = byFicha.get(f.ficha); v = b ? [b.id] : /^07/.test(f.ficha) ? ((x => x ? [x.id] : '')(sisSugere(f))) : '-'; }
+    const ids = sisIds(v); f.val = ids === '-' ? '-' : ids.map(id => (S.itens.get(id) || {}).nome).filter(Boolean).join(' + '); });
   const opts = [...S.itens.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(it => `<option value="${esc(it.nome)}">`).join('');
-  openDlg('Mapa de Existência do SISCOFIS', `<p class="sm" style="margin:0 0 8px">${r.fichas.length} fichas${r.data ? ` · emitido em ${br(r.data)}` : ''}. Confira qual item do depósito é cada ficha. Deixe em branco o que não é do depósito (louça, uniforme, combustível…). O sistema lembra as escolhas para o próximo mapa.</p>
+  openDlg('Mapa de Existência do SISCOFIS', `<p class="sm" style="margin:0 0 8px">${r.fichas.length} fichas${r.data ? ` · emitido em ${br(r.data)}` : ''}. Confira qual item do depósito é cada ficha. Mais de um item: separe com <b>+</b>. Não é do depósito (louça, uniforme, gás): escreva <b>-</b>. Gênero que não tem item no depósito (ex.: hortifruti): deixe vazio. O sistema lembra as escolhas para o próximo mapa.</p>
     <div class="bar" style="margin:0 0 8px"><input type="search" id="meQ" class="grow" placeholder="Buscar"><label class="opt"><input type="checkbox" id="meS"> Só sem item</label></div>
     <datalist id="meItens">${opts}</datalist>
     <div class="tbl" style="max-height:55vh;overflow:auto"><table><thead><tr><th>Ficha</th><th>No SISCOFIS</th><th class="n">Qtde</th><th>Item do depósito</th></tr></thead><tbody>
-    ${r.fichas.map((f, i) => `<tr data-me="${i}" data-n="${esc(nrm(f.ficha + ' ' + f.nome + ' ' + (f.it ? f.it.nome : '')))}"><td>${esc(f.ficha)}</td><td style="min-width:200px">${esc(f.nome)}</td><td class="n">${num(f.q, f.q % 1 ? 2 : 0)}</td><td><input list="meItens" data-mi="${i}" value="${esc(f.it ? f.it.nome : '')}" placeholder="não é do depósito" style="min-width:190px"></td></tr>`).join('')}
+    ${r.fichas.map((f, i) => `<tr data-me="${i}" data-n="${esc(nrm(f.ficha + ' ' + f.nome + ' ' + f.val))}"><td>${esc(f.ficha)}</td><td style="min-width:200px">${esc(f.nome)}</td><td class="n">${num(f.q, f.q % 1 ? 2 : 0)}</td><td><input list="meItens" data-mi="${i}" value="${esc(f.val)}" placeholder="sem item no depósito" style="min-width:190px"></td></tr>`).join('')}
     </tbody></table></div><div class="err" id="meErr"></div>`, '<button class="btn" data-close>Cancelar</button><button class="btn pri" id="meOk">Salvar</button>');
   const filtra = () => { const q = nrm(document.getElementById('meQ').value).trim(), so = document.getElementById('meS').checked;
-    document.querySelectorAll('[data-me]').forEach(tr => { const v = tr.querySelector('input').value.trim(); tr.hidden = (q && !tr.dataset.n.includes(q)) || (so && v); }); };
+    document.querySelectorAll('[data-me]').forEach(tr => { const v = tr.querySelector('input').value.trim(); tr.hidden = (q && !tr.dataset.n.includes(q)) || (so && !!v); }); };
   document.getElementById('meQ').oninput = filtra; document.getElementById('meS').onchange = filtra;
   document.getElementById('meOk').onclick = async ev => {
-    const map = {}, valores = {}, fichasIt = new Map(), erro = [];
-    r.fichas.forEach((f, i) => { const v = document.querySelector(`[data-mi="${i}"]`).value.trim(); if(!v){ map[f.ficha] = '-'; return; }
-      const it = porNome.get(nrm(v).toUpperCase()); if(!it){ erro.push(`${f.ficha}: "${v}" não é um item cadastrado`); return; }
-      map[f.ficha] = it.id; valores[it.id] = (valores[it.id] || 0) + f.q; if(!fichasIt.has(it.id)) fichasIt.set(it.id, []); fichasIt.get(it.id).push(f.ficha); });
+    const map = {}, fichasIt = new Map(), erro = [];
+    r.fichas.forEach((f, i) => { const v = document.querySelector(`[data-mi="${i}"]`).value.trim(); if(v === '-' || v === '—'){ map[f.ficha] = '-'; return; } if(!v){ map[f.ficha] = []; return; }
+      const ids = []; v.split('+').map(x => x.trim()).filter(Boolean).forEach(nm => { const it = porNome.get(nrm(nm).toUpperCase()); if(!it) erro.push(`${f.ficha}: "${nm}" não é um item cadastrado`); else ids.push(it.id); });
+      map[f.ficha] = ids; ids.forEach(id => { if(!fichasIt.has(id)) fichasIt.set(id, []); fichasIt.get(id).push(f.ficha); }); });
     if(erro.length){ document.getElementById('meErr').textContent = erro.slice(0, 4).join(' · '); return; }
     ev.target.disabled = true; ev.target.textContent = 'Salvando…';
-    const ops = [{op:'set', p:'config/siscofis', d:{...(S.sis || {}), data:r.data || iso(today()), valores, map, mapa:r.fichas.map(f => ({f:f.ficha, n:f.nome, q:f.q, i:map[f.ficha] === '-' ? '' : map[f.ficha]})), em:new Date().toISOString()}}];
+    const ops = [{op:'set', p:'config/siscofis', d:{...(S.sis || {}), data:r.data || iso(today()), valores:{}, map, mapa:r.fichas.map(f => ({f:f.ficha, n:f.nome, q:f.q, i:map[f.ficha] === '-' ? '-' : map[f.ficha].join('+')})), em:new Date().toISOString()}}];
     fichasIt.forEach((fs, id) => { const it = S.itens.get(id), v = fs.join(', '); if(it && it.siscofis !== v) ops.push({op:'update', p:'itens/' + id, d:{siscofis:v}}); });
-    try{ await dbLote(ops); dlg.close(); toastUndo(`Mapa de Existência lançado: ${Object.keys(valores).length} itens com ficha`, () => {}); listFn && listFn(); }
+    try{ await dbLote(ops); dlg.close(); toastUndo(`Mapa de Existência lançado: ${fichasIt.size} itens com ficha`, () => {}); listFn && listFn(); }
     catch(e){ ev.target.disabled = false; ev.target.textContent = 'Salvar'; document.getElementById('meErr').textContent = 'Não foi possível salvar.'; } };
+}
+/* Físico x SISCOFIS pelo Mapa de Existência importado: uma linha por ficha (ou fichas juntas) */
+function fisSisGrupos(L, GR, q){
+  const sg = sugestaoPedidos(), u = g => g.un, fmt = (v, g) => num(v, g.un === 'kg' ? 2 : 0) + ' ' + u(g);
+  const lin = GR.filter(g => (!q || nrm(g.nome + ' ' + g.sisNome + ' ' + g.fichas.join(' ')).includes(q)) && (A.fsf !== 'dif' || Math.abs(g.dif) > 1e-9));
+  const nd = GR.filter(g => Math.abs(g.dif) > 1e-9), mais = nd.filter(g => g.dif > 0), menos = nd.filter(g => g.dif < 0);
+  const semFicha = [...S.itens.values()].filter(it => !GR.some(g => g.itens.has(it.id)) && toN(sisSaldo(it)) > 0).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const fs = g => g.fichas.map(f => `<span class="fich">${esc(f)}</span>`).join(' ');
+  L.innerHTML = `<div class="stats"><div class="stat"><b>${br(S.sis.data)}</b><span>Mapa de Existência</span></div><div class="stat"><b class="c-red">${mais.length}</b><span>SISCOFIS com mais que o físico</span></div><div class="stat"><b class="c-amb">${menos.length}</b><span>físico com mais que o SISCOFIS</span></div><div class="stat"><b class="c-amb">${semFicha.length}</b><span>no depósito sem ficha</span></div></div>
+    ${sg.itens.length ? `<details class="card" style="margin:0 0 12px" open><summary><b>Pedidos QR para acertar o SISCOFIS</b> <span class="sm">· ${sg.itens.length} fichas em ${sg.itens[0].pedidos} pedidos que faltam</span></summary><p class="sm" style="margin:8px 0">O que o SISCOFIS tem a mais que o físico e precisa sair nos pedidos QR que faltam. A divisão por pedido segue o uso no cardápio de cada semana (sem uso, divide igual) e aparece em SISCOFIS › Pedidos, em cada pedido.</p><div class="tbl"><table><thead><tr><th>Ficha</th><th>Item</th><th class="n">SISCOFIS</th><th class="n">Físico</th><th class="n">Pedir no total</th></tr></thead><tbody>${sg.itens.map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)}</td><td class="n">${num(x.sis, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${num(x.sd, x.it.base === 'kg' ? 1 : 0)}</td><td class="n"><b>${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${x.it.base === 'kg' ? 'kg' : 'un'}</b></td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    ${sg.qs.length ? `<details class="card" style="margin:0 0 12px"><summary><b>Conferir à parte</b> <span class="sm">· ${sg.qs.length} (QS, ração, ou físico com mais que o SISCOFIS)</span></summary><div class="tbl" style="margin-top:8px"><table><thead><tr><th>Ficha</th><th>Item</th><th class="n">SISCOFIS</th><th class="n">Físico</th><th class="n">Diferença</th></tr></thead><tbody>${sg.qs.sort((a, b) => a.dif - b.dif).map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)} <span class="sm">${esc(x.it.tipo || '')}</span></td><td class="n">${num(x.sis, x.it.base === 'kg' ? 1 : 0)}</td><td class="n">${num(x.sd, x.it.base === 'kg' ? 1 : 0)}</td><td class="n ${x.dif < 0 ? 'c-amb' : 'c-red'}"><b>${x.dif > 0 ? '+' : ''}${num(x.dif, x.it.base === 'kg' ? 1 : 0)} ${x.it.base === 'kg' ? 'kg' : 'un'}</b></td></tr>`).join('')}</tbody></table></div><p class="sm" style="margin:8px 0 0">QS: o pedido é por dia pelo saque; aqui só mostra a diferença. Negativo: o depósito tem mais que o SISCOFIS (sobra sem constar).</p></details>` : ''}
+    ${semFicha.length ? `<details class="card" style="margin:0 0 12px"><summary><b>No depósito, sem ficha no SISCOFIS</b> <span class="sm">· ${semFicha.length}</span></summary><p class="sm" style="margin:8px 0">Têm saldo no físico e não estão em nenhuma ficha do Mapa de Existência.</p><div class="tbl"><table><tbody>${semFicha.map(it => `<tr><td>${esc(it.nome)} <span class="sm">${esc(it.tipo || '')}</span></td><td class="n">${num(sisSaldo(it), it.base === 'kg' || it.tipo === 'QS' ? 2 : 0)} ${it.base === 'kg' || it.tipo === 'QS' ? 'kg' : 'un'}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    <div class="bar" style="margin:0 0 12px;flex-wrap:wrap"><span class="sm grow">Diferença = SISCOFIS − físico. QS em kg; QR em unidade.</span><label class="btn" style="cursor:pointer">Importar outro Mapa (PDF)<input type="file" id="fsPdf" accept="application/pdf" hidden></label></div>
+    <div class="tbl"><table class="stack"><thead><tr><th>Ficha</th><th>No SISCOFIS</th><th>No depósito</th><th class="n">SISCOFIS</th><th class="n">Físico</th><th class="n">Diferença</th></tr></thead><tbody>
+    ${lin.map(g => `<tr><td data-l="Ficha">${fs(g)}</td><td data-l="SISCOFIS">${esc(g.sisNome)}${g.fichas.length > 1 ? ` <span class="sm">+${g.fichas.length - 1}</span>` : ''}</td><td data-l="Depósito">${g.its.length ? esc(g.its.map(it => it.nome).join(' + ')) : '<span class="sm c-amb">sem item</span>'} <span class="sm">${esc(g.tipo)}</span></td><td class="n" data-l="SISCOFIS">${fmt(g.sis, g)}</td><td class="n" data-l="Físico">${fmt(g.sd, g)}</td><td class="n" data-l="Diferença">${Math.abs(g.dif) < 1e-9 ? '<span class="c-grn">ok</span>' : `<b class="${g.dif > 0 ? 'c-red' : 'c-amb'}">${g.dif > 0 ? '+' : ''}${fmt(g.dif, g)}</b>`}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  document.getElementById('fsPdf').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if(f) importarMapaExist(f); };
 }
 VIEWS.fisSis = p => {
   pg.innerHTML = `${head(p)}<div id="st">${status()}</div><div class="bar" style="margin:0 0 14px"><input class="grow" id="fsq" type="search" placeholder="Buscar item" value="${esc(A.fsq || '')}"><select id="fsf" style="width:auto"><option value="">Todos</option><option value="dif"${A.fsf === 'dif' ? ' selected' : ''}>Só com diferença</option></select></div><div id="list"></div><div class="err" id="ferr"></div>`;
   document.getElementById('fsq').oninput = e => { A.fsq = e.target.value; listFn(); }; document.getElementById('fsf').onchange = e => { A.fsf = e.target.value; listFn(); };
   listFn = () => {
     const L = document.getElementById('list'); if(L.contains(document.activeElement) && document.activeElement.matches('input')) return;
-    const V = (S.sis || {}).valores || {}, q = nrm(A.fsq || '').trim();
+    const V = (S.sis || {}).valores || {}, q = nrm(A.fsq || '').trim(), GR = sisGrupos();
+    if(GR) return fisSisGrupos(L, GR, q);
     const its = [...S.itens.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(it => { const r = resumoItem(it), sd = r ? r.un : 0, sv = V[it.id]; return {it, sd:toN(sd), sv, dif:sv === undefined || sv === '' ? null : toN(sv) - toN(sd)}; })
       .filter(x => (!q || nrm(x.it.nome).includes(q) || String(x.it.siscofis || '').includes(q)) && (A.fsf !== 'dif' || (x.dif !== null && Math.abs(x.dif) > 1e-9)));
     const nd = its.filter(x => x.dif !== null && Math.abs(x.dif) > 1e-9).length;
