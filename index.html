@@ -2728,7 +2728,7 @@ function sugestaoPedidos(){
 const cnrm = t => nrm(String(t || '')).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 /* prato (como escrito no cardápio, sem acento) -> gêneros QR do tabelar. "+" separa ingredientes; "|" separa opções (o sistema escolhe). Vazio = só QS. */
 const REPERT_PADRAO = {
-  'cafe':'', 'leite':'', 'arroz':'', 'feijao':'', 'arrozfeijao':'', 'macarrao':'', 'carne':'', 'carne moida':'', 'carne de panela':'', 'carne bovina':'', 'frango':'', 'peixe':'', 'tilapia':'', 'lombo':'', 'pernil':'', 'porco':'', 'carne de porco':'', 'coxa':'', 'sobrecoxa':'', 'coxa sobrecoxa':'', 'bife':'', 'file':'', 'churrasco':'', 'almondega':'', 'isca':'', 'iscas':'', 'peito de frango':'',
+  'cafe':'', 'leite':'', 'arroz':'', 'feijao':'', 'arrozfeijao':'', 'macarrao':'', 'carne':'', 'carne moida':'milho-verde-em-conserva|ervilha-em-conserva + azeitona', 'carne de panela':'', 'carne bovina':'', 'frango':'', 'peixe':'', 'tilapia':'', 'lombo':'', 'pernil':'', 'porco':'', 'carne de porco':'', 'coxa':'', 'sobrecoxa':'', 'coxa sobrecoxa':'', 'bife':'', 'file':'', 'almondega':'', 'isca':'', 'iscas':'', 'peito de frango':'',
   'geleia':'geleia', 'iogurte':'iogurte', 'leite fermentado':'iogurte|bebida-lactea', 'achocolatado':'qr-achocolatado-em-po',
   'biscoito':'qr-biscoito|biscoitos-doces|biscoitos-salgados|qr-biscoito-amanteigado|qr-biscoito-cream-cracker|qr-biscoito-champanhe', 'bicoito':'qr-biscoito|biscoitos-doces|biscoitos-salgados|qr-biscoito-amanteigado|qr-biscoito-cream-cracker|qr-biscoito-champanhe', 'biscoio':'qr-biscoito|biscoitos-doces|biscoitos-salgados|qr-biscoito-amanteigado|qr-biscoito-cream-cracker|qr-biscoito-champanhe',
   'biscoito champagne':'qr-biscoito-champanhe', 'biscoito maisena':'biscoitos-doces',
@@ -2745,11 +2745,18 @@ const REPERT_PADRAO = {
   'calabresa':'linguica-calabresa-ou-paio', 'acebolada':'cebola', 'acebolado':'cebola', 'bacon':'bacon', 'ovo mexido':'ovos-de-galinha',
   'refrigerante':'refrigerante', 'sorvete':'sorvete', 'bananada':'qr-bananada', 'doce de banana':'qr-bananada', 'goiabada':'goiabada|doce-em-pasta', 'doce de amendoim':'amendoim', 'pacoca':'amendoim',
   'farofa':'qr-farinha-de-mandioca|farinha-de-milho-flocada-ou-biju', 'farofa de milho':'farinha-de-milho-flocada-ou-biju', 'farofa de couve':'qr-farinha-de-mandioca|farinha-de-milho-flocada-ou-biju + couve-manteiga', 'frarofa':'qr-farinha-de-mandioca|farinha-de-milho-flocada-ou-biju',
-  'strogonoff':'creme-de-leite + catchup + mostarda', 'mostarda':'mostarda', 'mel':'qr-mel', 'shoyu':'molho-shoyu', 'shooyu':'molho-shoyu', 'shoyo':'molho-shoyu',
-  'sugo':'tomate-molho', 'bolonhesa':'tomate-molho', 'lasanha':'massa-para-lasanha-e-canelone + queijos + presunto', 'pastel':'massa-folhada', 'mini pastel':'massa-folhada',
+  'strogonoff':'creme-de-leite + catchup + mostarda + cogumelo-em-conserva', 'mostarda':'mostarda', 'mel':'qr-mel', 'shoyu':'molho-shoyu', 'shooyu':'molho-shoyu', 'shoyo':'molho-shoyu',
+  'sugo':'tomate-molho', 'bolonhesa':'tomate-molho', 'lasanha':'massa-para-lasanha-e-canelone + queijos + presunto + milho-verde-em-conserva|ervilha-em-conserva + azeitona', 'pastel':'massa-folhada', 'mini pastel':'massa-folhada',
   'vinagrete':'tomate-in-natura + cebola + pimentao + vinagre-de-vinho', 'tabule':'trigo-para-quibe', 'quibe':'trigo-para-quibe', 'grao de bico':'grao-de-bico', 'seleta de legumes':'seleta-de-legumes', 'chantilly':'chantilly',
   'creme de abobora':'abobora', 'batata':'batata-inglesa', 'batata doce':'batata-doce', 'jardineira':'batata-inglesa + cenoura + ervilha-em-conserva', 'aipim':'mandioca-ou-aipim', 'mandioca':'mandioca-ou-aipim',
-  'pimentao recheado':'pimentao', 'creme de milho':'milho-verde-em-conserva'
+  'pimentao recheado':'pimentao', 'creme de milho':'milho-verde-em-conserva',
+  /* sai em todo dia que tem cardápio: tempero da linha, vinagre e suco */
+  'todo dia':'qr-oregano + molho-shoyu + molho-picante + vinagre-de-vinho|qr-vinagre-de-uva + polpa-de-fruta + qr-biscoito|biscoitos-doces|biscoitos-salgados|qr-biscoito-amanteigado|qr-biscoito-cream-cracker',
+  'ao molho':'caldos + qr-colorau + molho-ingles + qr-paprica-doce + cogumelo-em-conserva', 'molho branco':'creme-de-leite + cogumelo-em-conserva', 'bechamel':'creme-de-leite + cogumelo-em-conserva', 'fricasse':'creme-de-leite + milho-verde-em-conserva + cogumelo-em-conserva + batata-palha',
+  'risoto':'creme-de-leite + cogumelo-em-conserva + ervilha-em-conserva', 'gratinado':'creme-de-leite + queijos', 'parmegiana':'tomate-molho + queijos + farinha-de-rosca', 'empanado':'farinha-de-rosca', 'a milanesa':'farinha-de-rosca',
+  'assado':'qr-sal-grosso', 'assada':'qr-sal-grosso', 'churrasco':'qr-sal-grosso', 'carreteiro':'caldos + qr-colorau',
+  'bolo':'fermento-quimico-em-po', 'arroz doce':'qr-canela-em-po + qr-cravo-da-india', 'pizza':'tomate-molho + qr-oregano + queijos + presunto + azeitona',
+  'feijoada':'carne-feijoada-mix + linguica-calabresa-ou-paio + bacon', 'salada mista':'pepino-em-conserva|azeitona|grao-de-bico + alface|tomate-in-natura|repolho|cenoura|beterraba'
 };
 const repert = () => ({...REPERT_PADRAO, ...(((S.rep || {}).chaves) || {})});
 const repSlots = v => String(v || '').split('+').map(x => x.split('|').map(y => y.trim()).filter(Boolean)).filter(a => a.length);
@@ -2766,7 +2773,7 @@ const REFEI = [['cafe', 'Café'], ['almoco', 'Almoço'], ['ceia', 'Jantar']];
 function lerCelula(txt, R){
   const out = [];
   String(txt || '').split(/[\/&]|\s+e\s+(?=[A-ZÀ-Ú])/).forEach(parte => { const t = ' ' + cnrm(parte) + ' '; if(t.trim() === '') return;
-    let ks = Object.keys(R).filter(k => k && t.includes(' ' + k + ' ')); ks = ks.filter(k => !ks.some(k2 => k2 !== k && k2.includes(k)));
+    let ks = Object.keys(R).filter(k => k && k !== 'todo dia' && t.includes(' ' + k + ' ')); ks = ks.filter(k => !ks.some(k2 => k2 !== k && k2.includes(k)));
     const util = ks.filter(k => R[k]), soQS = ks.length && !util.length && ks.some(k => t.trim() === k);
     out.push({txt:parte.trim(), ks, ok:util.length > 0 || soQS || (ks.length > 0 && t.trim().split(' ').length <= 2)}); });
   return out;
@@ -2774,6 +2781,7 @@ function lerCelula(txt, R){
 function dayGens(ds){
   const cd = cardDia(ds); if(!cd) return null; const R = repert(), slots = [], pend = [];
   REFEI.forEach(([k]) => (cd[k] || []).forEach(cel => lerCelula(cel, R).forEach(p => { if(!p.ok) pend.push(p.txt); p.ks.forEach(k2 => repSlots(R[k2]).forEach(alts => slots.push({alts, txt:p.txt, k:k2}))); })));
+  repSlots(R['todo dia']).forEach(alts => slots.push({alts, txt:'todo dia', k:'todo dia'})); /* por último: se o prato do dia já levou, não repete */
   return {slots, pend};
 }
 /* efetivo de dias sem vale: média dos dias com efetivo (dias úteis e fim de semana separados) */
@@ -2803,7 +2811,7 @@ function planoCardapio(){
     if(g && g.est) r = GR.find(x => x.itens.has(g.est)) || null;
     else if(g){ const nm = cnrm(g.nome); r = GR.find(x => !x.its.length && x.nomes.some(n => { const b = cnrm(n.split(' / ')[0]); return b === nm || b.startsWith(nm + ' ') || nm.startsWith(b + ' '); })) || null; }
     return grCache[gid] = r; };
-  const porPed = {}, porHF = {}, semCard = [], estim = [], pend = new Map(), linQ = {}, linH = {};
+  const porPed = {}, porHF = {}, semCard = [], estim = [], pend = new Map(), linQ = {}, linH = {}, pas = {};
   const dMapa = (S.sis || {}).data || '', todos = [...PQ, ...PH]; if(!todos.length) return PC_MEMO = {k:chave, r:{porPed, porHF, semCard, estim, pend:[], usado, usoHF, hfKeys:new Set()}}, PC_MEMO.r;
   const d0 = todos.reduce((a, x) => x.ini < a ? x.ini : a, '9999'), d1 = todos.reduce((a, x) => x.fim > a ? x.fim : a, '');
   for(let d = d0; d <= d1; d = addD(d, 1)){
@@ -2811,7 +2819,7 @@ function planoCardapio(){
     const dg = dayGens(d); if(!dg){ semCard.push(d); continue; }
     dg.pend.forEach(t => { const k = cnrm(t); const p = pend.get(k) || {txt:t, n:0, dias:[]}; p.n++; if(p.dias.length < 3) p.dias.push(d); pend.set(k, p); });
     const t = efDia(d); if(t.est) estim.push(d); const feitos = new Set();
-    dg.slots.forEach(s => { const alts = s.alts.map(genById).filter(g => g && g.qt); if(!alts.length) return;
+    dg.slots.forEach(s => { const alts = s.alts.map(genById).filter(g => g && g.qt); if(!alts.length || (s.k === 'todo dia' && alts.some(a => feitos.has(a.id)))) return;
       let g = alts[0];
       if(alts.length > 1){ const sc = alts.map(a => { const gr = grDoGen(a.id), lo = a.est ? primeiroLote(a.est) : null; return {a, s:gr ? sobra[gr.key] : -1e9, v:lo ? (lo.l.validade || '9999') : '9999'}; });
         sc.sort((p, q) => (q.s - p.s) || p.v.localeCompare(q.v)); g = sc[0].a; }
@@ -2820,13 +2828,17 @@ function planoCardapio(){
       const calc = calcGen(g, t); if(!(calc > 0)) return;
       const it0 = !hf && g.est && S.itens.get(g.est), cv = it0 ? qPedido(it0, calc) : {q:Math.round(calc * 10) / 10}; let q = cv.q; if(!(q > 0)) return;
       const it = it0 && cv.kg ? {...it0, base:'kg', nome:it0.nome + ' (sem peso do pacote: em kg)'} : it0;
-      const gr = grDoGen(g.id);
-      /* até a data do Mapa de Existência o pedido não passa do que o SISCOFIS tem a mais que o físico: assim, feitos os pedidos, SISCOFIS e físico batem */
-      if(gr && dMapa && d <= dMapa){ const lim = Math.max(0, sobra[gr.key]); if(q > lim) q = it && it.base !== 'kg' ? Math.floor(lim) : Math.floor(lim * 10) / 10; if(!(q > 0)) return; } if(gr){ sobra[gr.key] -= q; usado[gr.key] = (usado[gr.key] || 0) + q; if(hf){ const u = usoHF[gr.key] = usoHF[gr.key] || {}; u[w.n] = (u[w.n] || 0) + q; } }
+      const gr = grDoGen(g.id), passado = !!(dMapa && d <= dMapa);
+      if(gr){ sobra[gr.key] -= q; if(passado) pas[gr.key] = (pas[gr.key] || 0) + q; }
       const L = (hf ? linH : linQ)[w.n] = (hf ? linH : linQ)[w.n] || {}, k = it ? it.id + (cv.kg ? ':kg' : '') : 'g:' + g.id;
-      const a = L[k] = L[k] || {it:it || {id:k, nome:g.nome, base:'kg', tipo:hf ? 'HF' : 'QR', siscofis:gr ? gr.fichas.join(', ') : ''}, q:0, dias:new Set()}; a.q += q; a.dias.add(d); });
+      const a = L[k] = L[k] || {it:it || {id:k, nome:g.nome, base:'kg', tipo:hf ? 'HF' : 'QR', siscofis:gr ? gr.fichas.join(', ') : ''}, q:0, qp:0, gr, hf, n:w.n, dias:new Set()}; if(passado) a.qp += q; else a.q += q; a.dias.add(d); });
   }
-  const fecha = L => Object.values(L || {}).map(a => ({...a, q:Math.round(a.q * 1000) / 1000, dias:[...a.dias]})).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR'));
+  /* até a data do Mapa de Existência o total pedido não passa do que o SISCOFIS tem a mais que o físico (dividido entre as semanas na proporção do cardápio): assim, feitos os pedidos, SISCOFIS e físico batem */
+  const fator = {}; GR.forEach(g => { const p = pas[g.key] || 0; fator[g.key] = p > 0 ? Math.min(1, Math.max(0, g.dif) / p) : 1; });
+  [linQ, linH].forEach(LL => Object.values(LL).forEach(L => Object.values(L).forEach(a => {
+    let qp = a.qp; if(a.gr && fator[a.gr.key] < 1){ qp *= fator[a.gr.key]; qp = a.it.base !== 'kg' ? Math.floor(qp + 1e-9) : Math.floor(qp * 10 + 1e-9) / 10; }
+    a.q += qp; if(a.gr && a.q > 0){ usado[a.gr.key] = (usado[a.gr.key] || 0) + a.q; if(a.hf){ const u = usoHF[a.gr.key] = usoHF[a.gr.key] || {}; u[a.n] = (u[a.n] || 0) + a.q; } } })));
+  const fecha = L => Object.values(L || {}).filter(a => a.q > 0).map(({gr, qp, hf, ...a}) => ({...a, q:Math.round(a.q * 1000) / 1000, dias:[...a.dias]})).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR'));
   PQ.forEach(x => { porPed[x.n] = fecha(linQ[x.n]); }); PH.forEach(x => { porHF[x.n] = fecha(linH[x.n]); });
   const hfKeys = new Set(); HF_IDS.forEach(id => { const gr = grDoGen(id); if(gr) hfKeys.add(gr.key); });
   const r = {porPed, porHF, semCard, estim, pend:[...pend.values()].sort((a, b) => b.n - a.n), usado, usoHF, hfKeys};
@@ -2858,10 +2870,10 @@ VIEWS.repert = p => {
   listFn = () => {
     const L = document.getElementById('list'), R = repert(), U = ((S.rep || {}).chaves) || {}, pc = planoCardapio();
     const nomeG = id => (genById(id) || {}).nome || id, txtV = v => v === '' ? '<span class="sm">só QS (sem QR)</span>' : repSlots(v).map(a => esc(a.map(nomeG).join(' ou '))).join(' <b>+</b> ');
-    const chaves = Object.keys(R).sort();
+    const chaves = Object.keys(R).sort((a, b) => (b === 'todo dia') - (a === 'todo dia') || a.localeCompare(b));
     L.innerHTML = `<div class="stats"><div class="stat"><b class="${pc.pend.length ? 'c-amb' : 'c-grn'}">${pc.pend.length}</b><span>pratos sem repertório nos pedidos que faltam</span></div><div class="stat"><b>${chaves.length}</b><span>pratos no repertório</span></div><div class="stat"><b class="${pc.semCard.length ? 'c-red' : 'c-grn'}">${pc.semCard.length}</b><span>dias sem cardápio</span></div></div>
       ${pc.pend.length ? `<div class="card" style="margin:0 0 14px"><h2>Pratos sem repertório</h2><p class="sm" style="margin:0 0 8px">Aparecem no cardápio dos pedidos que faltam e o sistema ainda não sabe quais gêneros QR levam. Defina uma vez e vale para todos.</p><div class="tbl"><table><tbody>${pc.pend.map((x, i) => `<tr><td>${esc(x.txt)}</td><td class="sm">${x.n}× · ${x.dias.map(d => br(d).slice(0, 5)).join(', ')}</td><td style="text-align:right"><button class="btn" data-rpn="${i}">Definir</button></td></tr>`).join('')}</tbody></table></div></div>` : ''}
-      <details class="card"><summary><b>Repertório</b> <span class="sm">· ${chaves.length} pratos</span></summary><div class="bar" style="margin:10px 0"><button class="btn" id="rpNovo">Novo prato</button></div><div class="tbl"><table><tbody>${chaves.map(k => `<tr><td><b>${esc(k)}</b>${k in U ? '' : ' <span class="sm">padrão</span>'}</td><td>${txtV(R[k])}</td><td style="text-align:right;white-space:nowrap"><button class="btn" data-rpe="${esc(k)}">Editar</button></td></tr>`).join('')}</tbody></table></div>
+      <details class="card"><summary><b>Repertório</b> <span class="sm">· ${chaves.length} pratos</span></summary><div class="bar" style="margin:10px 0"><button class="btn" id="rpNovo">Novo prato</button></div><div class="tbl"><table><tbody>${chaves.map(k => `<tr><td><b>${k === 'todo dia' ? 'TODO DIA' : esc(k)}</b>${k === 'todo dia' ? '<br><span class="sm">sai em todo dia que tem cardápio</span>' : ''}${k in U ? '' : ' <span class="sm">padrão</span>'}</td><td>${txtV(R[k])}</td><td style="text-align:right;white-space:nowrap"><button class="btn" data-rpe="${esc(k)}">Editar</button></td></tr>`).join('')}</tbody></table></div>
       <p class="sm" style="margin:8px 0 0">O nome do prato é procurado dentro do texto do cardápio (sem acento). "+" separa ingredientes; "ou" são opções: o sistema escolhe o que o SISCOFIS tem mais a mais que o físico e, empatando, o que vence antes.</p></details>`;
     const dlgRep = (k0, v0) => { const gens = S.gen.filter(g => g.grupo === 'QR').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
       const txt0 = v0 === '' ? '' : repSlots(v0).map(a => a.map(nomeG).join(' | ')).join(' + ');
@@ -2929,6 +2941,7 @@ function pqDlg(n){
   const x = pedQRStatus().find(y => y.n === +n); if(!x) return; const sug = sugestaoPedidos().porPed[x.n] || [];
   openDlg(`Pedido ${x.n} · ${br(x.ini).slice(0, 5)} a ${br(x.fim).slice(0, 5)}`, `<p class="sm" style="margin:0 0 10px">Situação: <b class="${PQ_COR[x.k]}">${PQ_SIT[x.k]}</b>${x.em ? ` · desde ${br(x.em.slice(0, 10))}` : ''}${x.atraso ? ' · <b class="c-red">atrasado</b>' : ''}</p>
     <div class="steps2">${PQ_SIT.map((t, i) => `<span class="${i <= x.k ? 'on' : ''}">${t}</span>`).join('')}</div>
+    ${(() => { const ids = new Set([...(planoCardapio().porPed[x.n] || []), ...sug].map(r => r.it.id)); return ids.size ? `<p class="msg c-gry" style="margin:12px 0 0">Pedido completo: <b>${ids.size} itens</b> (cardápio da semana + acerto do Mapa). O botão Copiar relação junta tudo.</p>` : ''; })()}
     <label class="sm" style="display:block;margin:12px 0">Nº do pedido no SISCOFIS<input id="pqNum" value="${esc(x.num || '')}"${x.n <= 28 ? ' disabled' : ''}></label>
     ${(() => { const pc = planoCardapio(), pv = pc.porPed[x.n] || previstoSemana(x), sc = pc.semCard.filter(d => d >= x.ini && d <= x.fim), es = pc.estim.filter(d => d >= x.ini && d <= x.fim);
       return `<h3 style="margin:10px 0 6px;font-size:15px">Pelo cardápio da semana</h3>${sc.length ? `<p class="sm c-red" style="margin:0 0 6px">Sem cardápio: ${sc.map(d => br(d).slice(0, 5)).join(', ')} (pendente).</p>` : ''}${es.length ? `<p class="sm c-amb" style="margin:0 0 6px">Efetivo estimado pela média em ${es.length} dia(s) sem vale.</p>` : ''}${pv.length ? `<div class="tbl"><table><tbody>${pv.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n">${pedHtml(r)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Nada de QR lido no cardápio desta semana.</p>'}`; })()}
