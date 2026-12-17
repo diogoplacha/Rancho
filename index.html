@@ -2647,7 +2647,7 @@ function planoPedQR(){
   for(let d = '2026-07-20'; d <= '2026-12-28'; d = addD(d, 7), n++) L.push({n, ini:d, fim:addD(d, 6) > '2026-12-31' ? '2026-12-31' : addD(d, 6)});
   return L;
 }
-const ficha = it => it && it.siscofis ? `<span class="fich">Ficha ${esc(it.siscofis)}</span>` : '<span class="fich no">sem ficha</span>';
+const ficha = it => { if(!it || !it.siscofis) return '<span class="fich no">sem ficha</span>'; const f = String(it.siscofis).split(/,\s*/); return `<span class="fich" title="${esc(it.siscofis)}">Ficha ${esc(f.length > 2 ? f.slice(0, 2).join(', ') + ' +' + (f.length - 2) : it.siscofis)}</span>`; };
 const PQ_SIT = ['Pendente','Na caixa do Fiscal','Aceito pelo Fiscal','Liberado pelo Tenente'];
 const PQ_COR = ['c-red','c-amb','c-blu','c-grn'];
 function pedQRStatus(){
