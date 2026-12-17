@@ -2755,7 +2755,7 @@ const REPERT_PADRAO = {
   'ao molho':'caldos + qr-colorau + molho-ingles + qr-paprica-doce + cogumelo-em-conserva', 'molho branco':'creme-de-leite + cogumelo-em-conserva', 'bechamel':'creme-de-leite + cogumelo-em-conserva', 'fricasse':'creme-de-leite + milho-verde-em-conserva + cogumelo-em-conserva + batata-palha',
   'risoto':'creme-de-leite + cogumelo-em-conserva + ervilha-em-conserva', 'gratinado':'creme-de-leite + queijos', 'parmegiana':'tomate-molho + queijos + farinha-de-rosca', 'empanado':'farinha-de-rosca', 'a milanesa':'farinha-de-rosca',
   'assado':'qr-sal-grosso', 'assada':'qr-sal-grosso', 'churrasco':'qr-sal-grosso', 'carreteiro':'caldos + qr-colorau',
-  'bolo':'fermento-quimico-em-po', 'arroz doce':'qr-canela-em-po + qr-cravo-da-india', 'pizza':'tomate-molho + qr-oregano + queijos + presunto + azeitona',
+  'bolo':'fermento-quimico-em-po', 'bolo de chocolate':'fermento-quimico-em-po + chocolate-em-po', 'brigadeiro':'chocolate-em-po + chocolate-granulado', 'cobertura de chocolate':'chocolate-em-po', 'arroz doce':'qr-canela-em-po + qr-cravo-da-india', 'pizza':'tomate-molho + qr-oregano + queijos + presunto + azeitona',
   'feijoada':'carne-feijoada-mix + linguica-calabresa-ou-paio + bacon', 'salada mista':'pepino-em-conserva|azeitona|grao-de-bico + alface|tomate-in-natura|repolho|cenoura|beterraba'
 };
 const repert = () => ({...REPERT_PADRAO, ...(((S.rep || {}).chaves) || {})});
