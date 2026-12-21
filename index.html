@@ -757,7 +757,7 @@ VIEWS.local = p => {
       ${rows || `<tr><td colspan="8" class="empty">${S.got.lotes ? 'Nada neste local.' : ''}</td></tr>`}</tbody></table></div>
       <p class="note">${ls.length} lotes. Toque num lote para editar ou corrigir a quantidade.${F.ep ? ' Arrumando: em cada lote, escolha a estante e a prateleira onde ele está. Salva sozinho, e o lote pula para o lugar novo na lista.' : ''}</p>`;
     L.querySelectorAll('[data-epb]').forEach(el => { const lt = S.lotes.get(el.dataset.epb); if(!lt) return;
-      secBind(el, L.querySelector(`[data-eprat="${lt.id}"]`), () => lt.local, {bloco:lt.bloco, prat:lt.prat}, async c => { if(qsSeco(lt.item) && lt.local === 'gen-secos'){ alertMsg('Item QS fica sempre em Artigos QS.'); listFn(); return; } const antes = {bloco:lt.bloco || '', prat:lt.prat || ''}; try{ await S.db.collection('lotes').doc(lt.id).update({bloco:c.bloco, prat:c.prat}); const it = S.itens.get(lt.item); toastUndo(`${esc(it ? it.nome : 'Lote')} → ${esc(secTxt(c) || 'sem seção')}`, () => S.db.collection('lotes').doc(lt.id).update(antes)); }catch(x){ alertMsg('Não foi possível salvar.'); } }); });
+      secBind(el, L.querySelector(`[data-eprat="${lt.id}"]`), () => lt.local, {bloco:lt.bloco, prat:lt.prat}, async c => { if(qsSeco(lt.item) && lt.local === 'gen-secos'){ alertMsg('Item QS fica sempre em Artigos QS.'); listFn(); return; } if(qsCarne(lt.item) && lt.local !== 'gen-secos' && c.bloco !== 'Carnes QS'){ alertMsg('Carne QS fica sempre em Carnes QS. Para mudar de depósito, use Transferir.'); listFn(); return; } const antes = {bloco:lt.bloco || '', prat:lt.prat || ''}; try{ await S.db.collection('lotes').doc(lt.id).update({bloco:c.bloco, prat:c.prat}); const it = S.itens.get(lt.item); toastUndo(`${esc(it ? it.nome : 'Lote')} → ${esc(secTxt(c) || 'sem seção')}`, () => S.db.collection('lotes').doc(lt.id).update(antes)); }catch(x){ alertMsg('Não foi possível salvar.'); } }); });
   };
   listFn();
   const fq = document.getElementById('fq'); fq.oninput = () => { F.q = fq.value; listFn(); };
@@ -813,7 +813,9 @@ function locOpts(sel){ return S.locais.map(l => `<option value="${esc(l.id)}"${s
 
 /* Seção e prateleira: sempre escolhidas da lista do local; criar nova só pela opção "+ Nova" */
 const qsSeco = id => { const it = S.itens.get(id); return !!it && it.tipo === 'QS' && it.base !== 'kg'; };
-const fixQS = o => (qsSeco(o.item) && (o.local || 'gen-secos') === 'gen-secos') ? {...o, local:'gen-secos', bloco:'Artigos QS', prat:''} : o;
+/* carne QS (QS em kg) fica separada em "Carnes QS", em qualquer depósito de frio */
+const qsCarne = id => { const it = S.itens.get(id); return !!it && it.tipo === 'QS' && it.base === 'kg'; };
+const fixQS = o => (qsSeco(o.item) && (o.local || 'gen-secos') === 'gen-secos') ? {...o, local:'gen-secos', bloco:'Artigos QS', prat:''} : (qsCarne(o.item) && o.local && o.local !== 'gen-secos') ? {...o, bloco:'Carnes QS', prat:''} : o;
 const PRATS_PADRAO = ['A', 'B', 'C', 'D', 'E', 'F'];
 const pratsDe = (locId, bloco) => { const l = S.locais.find(x => x.id === locId), ps = (l && l.prats && l.prats[bloco]) || []; return ps.length ? ps : /^estante/i.test(bloco || '') ? PRATS_PADRAO : []; };
 const blocosDe = locId => { const l = S.locais.find(x => x.id === locId); return (l && l.blocos) || []; };
