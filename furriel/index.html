@@ -1507,8 +1507,8 @@ const pesoItem = itId => { const f = primeiroLote(itId); if(f && f.l.peso) retur
 const kgPed = x => x.it.base === 'kg' ? x.q : (x.kg > 0 ? x.kg : (pesoItem(x.it.id) * x.q || 0));
 /* pedido no SISCOFIS: sempre número inteiro (arredonda; o que é mais que zero vira pelo menos 1) */
 const intQ = v => { v = toN(v); return v > 0 ? Math.max(1, Math.round(v)) : 0; };
-const pedHtml = x => { if(x.it.base === 'kg') return `<b>${num(intQ(x.q), 0)} kg</b>`; if(x.it.tipo !== 'QS') return `<b>${num(intQ(x.q), 0)} un</b>`; const kg = kgPed(x); return kg ? `<b>${num(intQ(kg), 0)} kg</b> <span class="sm">(${num(x.q, 0)} un)</span>` : `<b>${num(intQ(x.q), 0)} un</b> <span class="sm c-amb">sem peso do pacote</span>`; };
-const pedTxtQ = x => { if(x.it.base === 'kg') return num(intQ(x.q), 0) + ' kg'; if(x.it.tipo !== 'QS') return num(intQ(x.q), 0) + ' un'; const kg = kgPed(x); return kg ? `${num(intQ(kg), 0)} kg (${num(x.q, 0)} un)` : `${num(intQ(x.q), 0)} un (falta o peso)`; };
+const pedHtml = x => { if(x.it.base === 'kg') return `<b>${num(intQ(x.q), 0)} kg</b>`; if(x.it.tipo !== 'QS') return `<b>${num(intQ(x.q), 0)} ${esc(x.it.unPed || 'un')}</b>`; const kg = kgPed(x); return kg ? `<b>${num(intQ(kg), 0)} kg</b> <span class="sm">(${num(x.q, 0)} un)</span>` : `<b>${num(intQ(x.q), 0)} un</b> <span class="sm c-amb">sem peso do pacote</span>`; };
+const pedTxtQ = x => { if(x.it.base === 'kg') return num(intQ(x.q), 0) + ' kg'; if(x.it.tipo !== 'QS') return num(intQ(x.q), 0) + ' ' + (x.it.unPed || 'un'); const kg = kgPed(x); return kg ? `${num(intQ(kg), 0)} kg (${num(x.q, 0)} un)` : `${num(intQ(x.q), 0)} un (falta o peso)`; };
 /* previsto pelo cardápio e arranchamento (para pedir antes de sacar) */
 function previsto(ds, gr){ const dd = dayData(ds), t = efTot(dd); if(!t.m) return []; const forn = dd.forn || {}, ag = {};
   (dd[gr.toLowerCase()] || []).forEach(id => { const g = genById(id); if(!g) return; const itId = (forn[id] || {}).item || g.est, it = itId && S.itens.get(itId); if(!it) return; const q = sugere(calcGen(g, t), it.id).q; if(!(q > 0)) return; const a = ag[it.id] = ag[it.id] || {it, q:0}; a.q += q; });
@@ -2834,6 +2834,7 @@ function efDia(ds){
 }
 /* quantidade para o pedido (não depende de ter estoque): pacotes inteiros pelo peso do pacote; sem peso cadastrado, vai em kg */
 function qPedido(it, calc){
+  if(it.unPed === 'kg') return {q:Math.max(1, Math.ceil(calc - 1e-9))};
   if(it.base === 'kg') return {q:Math.max(1, Math.floor(calc + 1e-9))};
   const l = lotesDo(it.id).filter(x => toN(x.peso) > 0).sort((a, b) => (b.criado || '').localeCompare(a.criado || ''))[0];
   if(!l) return {q:Math.max(1, Math.ceil(calc - 1e-9)), kg:true};
@@ -2870,7 +2871,7 @@ function planoCardapio(){
       const hf = HF_IDS.has(g.id), w = hf ? wh : wq; if(!w) return;
       const calc = calcGen(g, t); if(!(calc > 0)) return;
       const it0 = !hf && g.est && S.itens.get(g.est), cv = it0 ? qPedido(it0, calc) : {q:Math.max(1, Math.ceil(calc - 1e-9))}; let q = cv.q; if(!(q > 0)) return;
-      const it = it0 && cv.kg ? {...it0, base:'kg', nome:it0.nome + ' (sem peso do pacote: em kg)'} : it0;
+      const it = it0 && it0.unPed === 'kg' ? {...it0, base:'kg'} : it0 && cv.kg ? {...it0, base:'kg', nome:it0.nome + ' (sem peso do pacote: em kg)'} : it0;
       const gr = grDoGen(g.id), passado = !!(dMapa && d <= dMapa);
       if(gr){ sobra[gr.key] -= q; if(passado) pas[gr.key] = (pas[gr.key] || 0) + q; }
       const L = (hf ? linH : linQ)[w.n] = (hf ? linH : linQ)[w.n] || {}, k = it ? it.id + (cv.kg ? ':kg' : '') : 'g:' + g.id;
@@ -3090,7 +3091,8 @@ function sisSugere(f){
 /* ficha do SISCOFIS -> itens do depósito (vários com +). '-' = não é do depósito; vazio = gênero sem item no depósito */
 const MAP_PADRAO = Object.fromEntries('07007:adocante|078722533:adocante|07008:agua|07240:agua|07010101:lagarto|07010102:pernil|0724:pernil|070116:wafer-morango|07012:farinha-de-milho|07031:biscoito-salgado+biscoito-cream-cracker|07206:biscoito-salgado+biscoito-cream-cracker|0790205:biscoito-salgado+biscoito-cream-cracker|07036:cafe|07037:caldo-de-carne|07904:caldo-de-carne|07039:canela-em-po|07048:cereja-em-calda|07049:cha|07302:cha|07051:cogumelo-fatiado|07219:cogumelo-fatiado|07057:colorau|07062:creme-de-leite|074177843:creme-de-leite|0784535:creme-de-leite|07065:macarrao|07067:farinha-de-mandioca|072222:farinha-de-mandioca|07070:farinha-de-trigo|07553:farinha-de-trigo|07071:feijao-preto|07075:gelatina-colorida+gelatina-de-frutas-vermelhas+gelatina-de-laranja+gelatina-de-limao+gelatina-de-morango+gelatina-de-pessego+gelatina-de-tangerina+gelatina-de-uva|07077:geleia-de-goiaba|07078:achocolatado-liquido|07082:leite-de-coco|07083:leite-condensado|07084:chocolate-granulado|07085:leite-em-po|07091:lombo-suino|076616966:lombo-suino|07094:maionese|07097:margarina|07099:cha-mate|07106:molho-ingles|07108:mortadela|07109:mostarda|07110:oleo|07111:oregano|07701:oregano|07845:oregano|07115:pao-frances-congelado|07123:suco-de-polpa-sabores|07221:suco-de-polpa-sabores|07598:suco-de-polpa-sabores|0784466:suco-de-polpa-sabores|07126:presunto|07352:presunto|07128:queijo-mucarela|07354:queijo-mucarela|07137:requeijao|07312:requeijao|07140:sal-fino|07141:salsicha|07149:catchup|07589:catchup|07703:catchup|071600:racao-r2|07162:molho-de-tomate|07163:cereal-de-milho|071662626:vinagre-branco|07839:vinagre-de-uva|07173:achocolatado-em-po+achocolatado-liquido|07175:flan-de-baunilha+flan-de-chocolate+flan-de-coco+flan-de-leite-condensado+flan-de-morango|07183:fermento-quimico|07188:peito-de-frango|07298:coxa-e-sobrecoxa|07193:coracao-da-alcatra|07253:coxao-mole|072996:patinho|07195:granola|07207:molho-de-pimenta|07209:biscoito-maisena|07920:biscoito-maisena|07216:bananada|078531127:bananada|07222:uva-passa|07224:azeitona|07325:azeitona|07842:azeitona|07912:azeitona|072336:manteiga|7101:manteiga|07234:fermento-biologico|07326:fermento-biologico|07235:tilapia|07246:arroz|07255:suco-de-laranja+suco-de-limao+suco-de-framboesa|0748555:suco-de-laranja+suco-de-limao+suco-de-framboesa|07267:figo-em-calda|0727:pao-de-queijo|07348:pao-de-queijo|07275:milho-verde|07288:chocolate-meio-amargo|07836:chocolate-meio-amargo|07311:hamburguer|07671:hamburguer|07315:farinha-de-rosca|07316:trigo-para-quibe|073256:pepino-em-conserva|0733:manjericao|07335:peito-de-peru|07347:fuba|073512:pudim-de-chocolate|07991:pudim-de-coco|078422521:pudim-de-baunilha+pudim-de-leite+pudim-de-leite-condensado+pudim-de-morango+pudim-de-coco-sem-leite|0741477:amendoim|07651:amendoim|075569:acucar|075304:vinho|075317:vinho|075318:vinho|075319:vinho|075320:vinho|075321:vinho|075322:vinho|075323:vinho|075324:vinho|07540:quirera|07552:pessego-em-calda|074528525:gotas-de-chocolate|074552:atum+atum-ralado|07484744:tomilho-em-grao|07502:sal-grosso|07599:paprica-doce|076329:bacon|0765236:alecrim|07699:grao-de-bico|07741310:goiabada|07837:goiabada|078412431:sagu|07843122:ovo|07847717:ameixa-em-calda|07850:alcaparra|07857:aveia|07864:molho-shoyu|078643112:biscoito-amanteigado|07906:amido-de-milho|07907:cravo-da-india|07914:abacaxi-em-calda|800357:essencia-de-baunilha+aroma-alimenticio|0701111:-|0701112:-|0701114:-|07290:-|074456:-|074845:-|031010:'.split('|').map(x => x.split(':')));
 /* saldo comparável ao SISCOFIS: QS em kg, QR em unidade */
-const sisSaldo = it => { const r = resumoItem(it); return it.base === 'kg' ? r.un : it.tipo === 'QS' ? r.kg : r.un; };
+/* unidade do pedido no SISCOFIS: item.unPed = 'kg' (conta em kg pelo peso do pacote) ou um nome de embalagem (ex.: 'bdj 30 un') */
+const sisSaldo = it => { const r = resumoItem(it); return it.base === 'kg' ? r.un : (it.tipo === 'QS' || it.unPed === 'kg') ? r.kg : r.un; };
 const sisIds = v => Array.isArray(v) ? v : v === '-' ? '-' : String(v || '').split('+').map(x => x.trim()).filter(Boolean);
 /* para onde vai a diferença de cada ficha: QR (pedidos QR), QS, Acolhida ou Evento (fora dos pedidos QR) */
 const DEST_PADRAO = {'07240':'AC', '07008':'AC', '075670':'QS', '07071':'QS'};
@@ -3108,11 +3110,11 @@ function sisGrupos(){
   const G = new Map();
   rows.forEach(x => { const k = ach('f:' + x.f); if(!G.has(k)) G.set(k, {key:k, fichas:[], nomes:[], itens:new Set(), sis:0}); const g = G.get(k); g.fichas.push(x.f); g.nomes.push(x.n); g.sis += toN(x.q); sisIds(x.i).forEach(id => { if(S.itens.get(id)) g.itens.add(id); }); });
   return [...G.values()].map(g => { const its = [...g.itens].map(id => S.itens.get(id)), sd = its.reduce((a, it) => a + toN(sisSaldo(it)), 0);
-    const tipo0 = its.some(it => it.tipo === 'QS') ? 'QS' : its.some(it => it.tipo === 'RAÇÃO') ? 'RAÇÃO' : 'QR', un = tipo0 === 'QS' || (its.length && its.every(it => it.base === 'kg')) ? 'kg' : 'un';
+    const tipo0 = its.some(it => it.tipo === 'QS') ? 'QS' : its.some(it => it.tipo === 'RAÇÃO') ? 'RAÇÃO' : 'QR', un = tipo0 === 'QS' || (its.length && its.every(it => it.base === 'kg' || it.unPed === 'kg')) ? 'kg' : 'un', unPed = un === 'un' && its.length ? its[0].unPed || '' : '';
     const tipo = g.fichas.map(destFicha).find(Boolean) || tipo0;
     const nome = its.length > 2 ? `${its[0].nome} e mais ${its.length - 1}` : its.length ? its.map(it => it.nome).join(' + ') : g.nomes[0].split(' / ')[0];
     return {...g, its, sd:Math.round(sd * 1000) / 1000, tipo, un, nome, sisNome:g.nomes[0], dif:Math.round((g.sis - sd) * 1000) / 1000,
-      it:{id:g.key, nome, siscofis:g.fichas.join(', '), base:un, tipo}}; }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      it:{id:g.key, nome, siscofis:g.fichas.join(', '), base:un, tipo, ...(unPed ? {unPed} : {})}}; }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 async function importarMapaExist(file){
   openDlg('Mapa de Existência', '<p class="sm" style="margin:0">Lendo o PDF…</p>');
