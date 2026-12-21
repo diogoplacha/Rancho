@@ -1512,6 +1512,11 @@ function previsto(ds, gr){ const dd = dayData(ds), t = efTot(dd); if(!t.m) retur
   (dd[gr.toLowerCase()] || []).forEach(id => { const g = genById(id); if(!g) return; const itId = (forn[id] || {}).item || g.est, it = itId && S.itens.get(itId); if(!it) return; const q = sugere(calcGen(g, t), it.id).q; if(!(q > 0)) return; const a = ag[it.id] = ag[it.id] || {it, q:0}; a.q += q; });
   return Object.values(ag).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); }
 const relTxt = (tit, lin) => tit + '\n' + lin.map(x => `- ${x.it.siscofis ? 'Ficha ' + x.it.siscofis + ' · ' : ''}${x.it.nome}: ${pedTxtQ(x)}`).join('\n');
+/* texto pronto do pedido no SISCOFIS */
+const fullBR = ds => br(ds).length === 5 ? br(ds) + '/' + ds.slice(0, 4) : br(ds);
+const txtPedido = (tipo, ini, fim) => ini === fim ? `Solicito pedido de ${tipo}, utilizado no dia ${fullBR(ini)}.` : `Solicito pedido de ${tipo}, utilizado entre os dias ${fullBR(ini)} até o dia ${fullBR(fim)}.`;
+const boxTxt = t => `<div class="msg c-gry" style="display:flex;gap:10px;align-items:center;margin:0 0 12px"><span class="grow" style="flex:1">${esc(t)}</span><button class="btn" id="pedTxtCop" type="button">Copiar texto</button></div>`;
+const bindTxt = t => { const b = document.getElementById('pedTxtCop'); if(b) b.onclick = () => copiaRel(b, t); };
 async function copiaRel(btn, txt){ try{ await navigator.clipboard.writeText(txt); btn.textContent = 'Copiado'; }catch(e){ openDlg('Relação', `<pre style="white-space:pre-wrap;font:inherit">${esc(txt)}</pre>`, '<button class="btn" data-close>Fechar</button>'); } }
 function pedSaque(ds, gr, feitos){
   if(!feitos.length) return '';
@@ -1521,13 +1526,19 @@ function pedSaque(ds, gr, feitos){
 }
 function bindPedSaque(){}
 function pqsDlg(ds){
-  const pq = dayData(ds).pedQS || {k:0}, k = pq.k || 0, sac = qsSacado(ds), prev = !sac.length, lin = prev ? previsto(ds, 'QS') : sac;
-  openDlg(`Pedido QS · ${br(ds)}`, `<p class="sm" style="margin:0 0 10px">${prev ? `<b class="c-amb">Previsto</b> pelo cardápio e pelo arranchamento de ${dataLonga(ds)} (ainda não sacado). Dá para fazer o pedido antes; quando sacar, confira se bateu.` : `O que saiu de QS no Saque do dia para ${dataLonga(ds)}.`} Faça o pedido no SISCOFIS com esta data.</p>
+  const pq = dayData(ds).pedQS || {k:0}, k = pq.k || 0, sac = qsSacado(ds), prev = !sac.length, SG = sugestaoPedidos(), dM = (S.sis || {}).data || '', ac = k ? [] : (SG.porQS || {})[ds] || [];
+  /* dia antes do Mapa: o previsto não passa do que o SISCOFIS tem a mais (assim os pedidos fecham com o físico) */
+  const lin0 = prev ? previsto(ds, 'QS').map(r => { const f = ds <= dM && !k ? (SG.fatQS || {})[r.it.id] : undefined; if(f === undefined || f >= 1) return r; const q = r.it.base === 'kg' ? Math.floor(r.q * f * 10) / 10 : Math.floor(r.q * f); return {...r, q, kg:r.kg ? r.kg * f : r.kg}; }).filter(r => r.q > 0) : sac;
+  /* relação para copiar: tudo em kg (o QS é pedido em kg); item sem peso do pacote fica à parte em unidade */
+  const ag = {}; [...lin0, ...ac].forEach(r => { const kg = r.it.base === 'kg' ? r.q : kgPed(r), k = kg ? r.it.id : r.it.id + ':un', a = ag[k] = ag[k] || {it:kg ? {...r.it, base:'kg'} : r.it, q:0}; a.q += kg || r.q; }); const lin = Object.values(ag).map(a => ({...a, q:Math.round(a.q * 1000) / 1000})).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR'));
+  const TXT = txtPedido('QS', ds, ds);
+  openDlg(`Pedido QS · ${br(ds)}`, `${boxTxt(TXT)}<p class="sm" style="margin:0 0 10px">${prev ? `<b class="c-amb">Previsto</b> pelo cardápio e pelo arranchamento de ${dataLonga(ds)} (ainda não sacado). Dá para fazer o pedido antes; quando sacar, confira se bateu.` : `O que saiu de QS no Saque do dia para ${dataLonga(ds)}.`} Faça o pedido no SISCOFIS com esta data.</p>
     <div class="steps2">${PQ_SIT.map((t, i) => `<span class="${i <= k ? 'on' : ''}">${t}</span>`).join('')}</div>
-    ${lin.length ? `<div class="tbl"><table><tbody>${lin.map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)}</td><td class="n">${pedHtml(x)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm c-amb">Sem cardápio ou sem vale lançado neste dia.</p>'}
+    <h3 style="margin:10px 0 6px;font-size:15px">${prev ? 'Previsto pelo cardápio e pelo vale' : 'Saiu no Saque do dia'}</h3>${lin0.length ? `<div class="tbl"><table><tbody>${lin0.map(x => `<tr><td>${ficha(x.it)}</td><td>${esc(x.it.nome)}</td><td class="n">${pedHtml(x)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm c-amb">Sem cardápio ou sem vale lançado neste dia.</p>'}
+    <h3 style="margin:14px 0 6px;font-size:15px">Acerto pelo Mapa de Existência</h3>${ac.length ? `<div class="tbl"><table><tbody>${ac.map(x => `<tr><td>${ficha(x.it)}</td><td style="overflow-wrap:anywhere">${esc(x.it.nome)}</td><td class="n" style="white-space:nowrap">${pedHtml(x)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Nada a acertar neste dia.</p>'}
     <label class="sm" style="display:block;margin:12px 0">Nº do pedido no SISCOFIS<input id="pqsNum" value="${esc(pq.num || '')}"${S.canWrite ? '' : ' disabled'}></label>`,
     `<button class="btn" id="pqsCop"${lin.length ? '' : ' disabled'}>Copiar relação</button>${k > 0 ? '<button class="btn" id="pqsV">Voltar uma etapa</button>' : ''}<button class="btn" data-close>Fechar</button>${k < 3 ? `<button class="btn pri" id="pqsA"${lin.length && S.canWrite ? '' : ' disabled'}>${k === 0 ? 'Confirmar pedido feito' : 'Passar para ' + PQ_SIT[k + 1]}</button>` : ''}`);
-  const num = () => document.getElementById('pqsNum').value.trim();
+  bindTxt(TXT); const num = () => document.getElementById('pqsNum').value.trim();
   const put = async o => { try{ await saveDay(ds, {pedQS:{...pq, ...o}}); }catch(e){ alertMsg('Não foi possível salvar.'); } };
   document.getElementById('pqsNum').onchange = () => put({num:num()});
   const a = document.getElementById('pqsA'); if(a) a.onclick = () => { dlg.close(); put({k:k + 1, num:num(), em:new Date().toISOString()}); };
@@ -2707,12 +2718,18 @@ function reparte(total, pesos, kg){
 /* sugestão de pedido: SISCOFIS (Mapa de Existência) − depósito, dividido pelos pedidos QR que faltam */
 function sugestaoPedidos(){
   const V = (S.sis || {}).valores || {}, TODOS = pedQRStatus().filter(x => !x.k), PQ = TODOS.filter(x => !x.ano), P27 = TODOS.filter(x => x.ano), PH = pedHFStatus().filter(x => !x.k), out = {}, porPed = {}, porHF = {}, qs = [];
-  const TETO = toN((S.sis || {}).teto) || 30;
+  const TETO = toN((S.sis || {}).teto) || 30, DQ = diasQSPend(), porQS = {}, fatQS = {};
   TODOS.forEach(x => { porPed[x.n] = []; }); PH.forEach(x => { porHF[x.n] = []; });
   const GR = sisGrupos();
   if(GR){ /* pelo Mapa de Existência importado: cada ficha (ou conjunto de fichas) com o que o depósito tem */
-    const pcp = planoCardapio(), usoCard = pcp.usado;
+    const pcp = planoCardapio(), usoCard = pcp.usado, dM = (S.sis || {}).data || '', prevQS = {};
+    DQ.filter(d => d <= dM).forEach(d => previsto(d, 'QS').forEach(r => { const g = GR.find(x => x.itens.has(r.it.id)); if(!g) return; const kg = r.it.base === 'kg' ? r.q : kgPed(r); if(kg) prevQS[g.key] = (prevQS[g.key] || 0) + kg; }));
     GR.forEach(g0 => { const g = g0.tipo === 'QR' && g0.dif > 0 ? {...g0, dif:Math.round((g0.dif - (usoCard[g0.key] || 0)) * 1000) / 1000, pc:usoCard[g0.key] || 0} : g0; if(Math.abs(g.dif) < 1e-9 || (g0.tipo === 'QR' && g0.dif > 0 && g.dif <= 0)) return;
+      if(g.tipo === 'QS' && g.dif > 0 && DQ.length){ /* QS: o previsto dos dias atrasados já sai da sobra; o resto sai aos poucos nos pedidos QS que faltam */
+        const pv = prevQS[g.key] || 0; if(pv > 0){ const f = Math.min(1, g.dif / pv); g.itens.forEach(id => { fatQS[id] = f; }); }
+        const resto = Math.round((g.dif - pv) * 10) / 10; qs.push({it:g.it, sis:g.sis, sd:g.sd, dif:g.dif, prev:pv, dias:DQ.length}); if(resto <= 0) return;
+        const it = {...g.it, base:'kg'}, q = reparte(resto, DQ.map(() => 1), true);
+        DQ.forEach((d, i) => { if(q[i] > 0) (porQS[d] = porQS[d] || []).push({it, q:q[i]}); }); return; }
       if(g.tipo !== 'QR' || g.dif < 0){ qs.push({it:g.it, sis:g.sis, sd:g.sd, dif:g.dif}); return; }
       if(pcp.hfKeys.has(g.key)){ /* hortifruti: divide nos pedidos de hortifruti que faltam, pelo uso no cardápio */
         const u = pcp.usoHF[g.key] || {}, pes = PH.map(x => u[x.n] || 0), tot = pes.reduce((a, b) => a + b, 0), w = tot > 0 ? pes.map(p2 => p2 / tot) : PH.map((x, i) => i === 0 ? 1 : 0);
@@ -2730,7 +2747,7 @@ function sugestaoPedidos(){
       const q = reparte(g.dif, tot > 0 ? pes : PQ.map(() => 1), g.un === 'kg');
       out[g.key] = {it:g.it, sis:g.sis, sd:g.sd, dif:g.dif, pc:g.pc || 0, pedidos:PQ.length};
       PQ.forEach((x, i) => { if(q[i] > 0) porPed[x.n].push({it:g.it, q:q[i]}); }); });
-    return {itens:Object.values(out).sort((a, b) => b.dif - a.dif), porPed, porHF, qs};
+    return {itens:Object.values(out).sort((a, b) => b.dif - a.dif), porPed, porHF, porQS, fatQS, qs};
   }
   Object.keys(V).forEach(itId => { const it = S.itens.get(itId); if(!it) return; const sd = resumoItem(it).un || 0, dif = toN(V[itId]) - sd;
     if(Math.abs(dif) < 1e-9) return;
@@ -2927,12 +2944,12 @@ VIEWS.pedidos = p => {
   listFn = () => {
     const L = document.getElementById('list'), hoje = iso(today());
     if(A.pqt === 'QS'){
-      // um pedido por dia com saque QS feito (desde 01/12/2026)
-      const dias = []; for(let d = '2026-12-01'; d <= addD(hoje, 31); d = addD(d, 1)){ let lin = qsSacado(d), prev = false; if(!lin.length){ lin = previsto(d, 'QS'); prev = true; } if(lin.length) dias.push({ds:d, lin, prev, k:(dayData(d).pedQS || {}).k || 0, num:(dayData(d).pedQS || {}).num || ''}); }
+      // um pedido por dia, desde 01/10/2026: o que saiu no saque (ou o previsto) + o acerto do Mapa de Existência
+      const AQ = sugestaoPedidos().porQS || {}, dias = []; for(let d = QS_INI; d <= addD(hoje, 31); d = addD(d, 1)){ let lin = qsSacado(d), prev = false; if(!lin.length){ lin = previsto(d, 'QS'); prev = true; } const ac = AQ[d] || [], pq = dayData(d).pedQS || {}; if(lin.length || ac.length || d <= '2026-12-31') dias.push({ds:d, lin, prev, ac:ac.length, k:pq.k || 0, num:pq.num || ''}); }
       const atr = x => !x.k && x.ds < hoje, n = k => dias.filter(x => x.k === k).length;
       const lista = (A.pqf === 'todos' ? dias : dias.filter(x => x.k < 3)).sort((a, b) => b.ds.localeCompare(a.ds));
-      L.innerHTML = kpis(n, dias.filter(atr).length) + `<div class="card"><div class="dl">${lista.map(x => `<button class="dli" data-pqs="${x.ds}"><span class="${PQ_COR[x.k]}" style="min-width:12px">●</span><span><b>QS ${dsem(x.ds)} ${br(x.ds).slice(0, 5)}</b>${x.num ? ` · nº ${esc(x.num)}` : ''}<br><span class="sm ${PQ_COR[x.k]}">${PQ_SIT[x.k]}${atr(x) ? ' · <b class="c-red">atrasado</b>' : ''} · ${x.lin.length} item(ns)${x.prev ? ' · <span class="c-amb">previsto, ainda não sacado</span>' : ''}</span></span>${ico('chev')}</button>`).join('') || '<p class="sm">Nenhum pedido QS. O pedido aparece aqui quando o saque QS é feito no Saque do dia.</p>'}</div></div>
-        <p class="note">Cada dia vira um pedido, com a data em que a comida é usada. Antes do saque aparece o previsto pelo cardápio e pelo vale, para você pedir com antecedência; depois do saque, vale o que saiu.</p>`;
+      L.innerHTML = kpis(n, dias.filter(atr).length) + `<div class="card"><div class="dl">${lista.map(x => `<button class="dli" data-pqs="${x.ds}"><span class="${PQ_COR[x.k]}" style="min-width:12px">●</span><span><b>QS ${dsem(x.ds)} ${br(x.ds).slice(0, 5)}</b>${x.num ? ` · nº ${esc(x.num)}` : ''}<br><span class="sm ${PQ_COR[x.k]}">${PQ_SIT[x.k]}${atr(x) ? ' · <b class="c-red">atrasado</b>' : ''} · ${x.lin.length ? `${x.lin.length} item(ns)${x.prev ? ' · <span class="c-amb">previsto pelo cardápio</span>' : ''}` : '<span class="c-amb">sem cardápio ou vale</span>'}${!x.k && x.ac ? ` · ${x.ac} de acerto` : ''}</span></span>${ico('chev')}</button>`).join('') || '<p class="sm">Nenhum pedido QS. O pedido aparece aqui quando o saque QS é feito no Saque do dia.</p>'}</div></div>
+        <p class="note">Cada dia vira um pedido, com a data em que a comida é usada, desde 01/10/2026. Antes do saque aparece o previsto pelo cardápio e pelo vale; depois do saque, vale o que saiu. A sobra QS do Mapa de Existência (SISCOFIS com mais que o físico) é dividida nos dias que faltam, como no QR.</p>`;
       return;
     }
     if(A.pqt === 'EV'){
@@ -2961,7 +2978,8 @@ function previstoSemana(x){ const ag = {}, hfi = hfItens(); for(let d = x.ini; d
 const pqLb = x => x.ano ? `Pedido ${x.k27}/${x.ano}` : `Pedido ${x.n}`;
 function pqDlg(n){
   const x = pedQRStatus().find(y => y.n === +n); if(!x) return; const sug = sugestaoPedidos().porPed[x.n] || [];
-  openDlg(`${pqLb(x)} · ${br(x.ini).slice(0, 5)} a ${br(x.fim).slice(0, 5)}`, `<p class="sm" style="margin:0 0 10px">Situação: <b class="${PQ_COR[x.k]}">${PQ_SIT[x.k]}</b>${x.em ? ` · desde ${br(x.em.slice(0, 10))}` : ''}${x.atraso ? ' · <b class="c-red">atrasado</b>' : ''}</p>
+  const TXT = txtPedido('QR', x.ini, x.fim);
+  openDlg(`${pqLb(x)} · ${br(x.ini).slice(0, 5)} a ${br(x.fim).slice(0, 5)}`, `${boxTxt(TXT)}<p class="sm" style="margin:0 0 10px">Situação: <b class="${PQ_COR[x.k]}">${PQ_SIT[x.k]}</b>${x.em ? ` · desde ${br(x.em.slice(0, 10))}` : ''}${x.atraso ? ' · <b class="c-red">atrasado</b>' : ''}</p>
     <div class="steps2">${PQ_SIT.map((t, i) => `<span class="${i <= x.k ? 'on' : ''}">${t}</span>`).join('')}</div>
     ${(() => { const ids = new Set([...(planoCardapio().porPed[x.n] || []), ...sug].map(r => r.it.id)); return ids.size ? `<p class="msg c-gry" style="margin:12px 0 0">Pedido completo: <b>${ids.size} itens</b> (cardápio da semana + acerto do Mapa). O botão Copiar relação junta tudo.</p>` : ''; })()}
     <label class="sm" style="display:block;margin:12px 0">Nº do pedido no SISCOFIS<input id="pqNum" value="${esc(x.num || '')}"${x.n <= 28 ? ' disabled' : ''}></label>
@@ -2970,7 +2988,7 @@ function pqDlg(n){
     <h3 style="margin:10px 0 6px;font-size:15px">Saiu no Saque do dia nesta semana</h3>${(sai => sai.length ? `<div class="tbl"><table><tbody>${sai.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n">${pedHtml(r)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Nenhum saque de QR para a cozinha com dia de uso nesta semana.</p>')(saidasPedido(x))}
     <h3 style="margin:14px 0 6px;font-size:15px">Acerto pelo Mapa de Existência</h3>${sug.length ? `<div class="tbl"><table><tbody>${sug.map(r => `<tr><td>${ficha(r.it)}</td><td style="overflow-wrap:anywhere">${esc(r.it.nome)}</td><td class="n" style="white-space:nowrap"><b>${r.it.base === 'kg' ? num(r.q) + ' kg' : num(r.q, 0) + ' un'}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Sem sugestão ainda: ela aparece quando o Mapa de Existência estiver lançado em Físico x SISCOFIS.</p>'}<div class="err" id="ferr"></div>`,
     `<button class="btn" id="pqCop">Copiar relação</button>${x.k > 0 && x.n > 28 ? '<button class="btn" id="pqVolta">Voltar uma etapa</button>' : ''}<button class="btn" data-close>Fechar</button>${x.k < 3 && x.n > 28 ? `<button class="btn pri" id="pqVai">${x.k === 0 ? 'Confirmar pedido feito' : 'Passar para ' + PQ_SIT[x.k + 1]}</button>` : ''}`);
-  const num2 = () => document.getElementById('pqNum').value.trim();
+  bindTxt(TXT); const num2 = () => document.getElementById('pqNum').value.trim();
   const vai = document.getElementById('pqVai'); if(vai) vai.onclick = async () => { dlg.close(); await pqSet(x.n, {k:x.k + 1, num:num2(), em:new Date().toISOString()}, `${pqLb(x)}: ${PQ_SIT[x.k + 1]}`); };
   const vo = document.getElementById('pqVolta'); if(vo) vo.onclick = async () => { dlg.close(); await pqSet(x.n, {k:x.k - 1, num:num2()}, `${pqLb(x)} voltou para ${PQ_SIT[x.k - 1]}`); };
   const ni = document.getElementById('pqNum'); ni.onchange = () => pqSet(x.n, {num:num2()});
@@ -2978,17 +2996,21 @@ function pqDlg(n){
     if(!sai.length){ const ag = {}; [...(planoCardapio().porPed[x.n] || previstoSemana(x)), ...sug].forEach(r => { const a = ag[r.it.id] = ag[r.it.id] || {it:r.it, q:0}; a.q += r.q; }); l = Object.values(ag).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); }
     copiaRel(ev.target, relTxt(`Pedido SISCOFIS · QR ${x.ano ? x.k27 + '/' + x.ano : x.n} · ${br(x.ini)} a ${br(x.fim)}${sai.length ? '' : ' (cardápio + acerto do Mapa de Existência)'}`, l)); };
 }
+/* pedidos QS: um por dia, desde 01/10/2026 (pendentes desde então) até o fim do ano */
+const QS_INI = '2026-10-01';
+function diasQSPend(){ const L = []; for(let d = QS_INI; d <= '2026-12-31'; d = addD(d, 1)) if(!((dayData(d).pedQS || {}).k)) L.push(d); return L; }
 function phDlg(n){
   const x = pedHFStatus().find(y => y.n === +n); if(!x) return; const pc = planoCardapio(), pv = pc.porHF[x.n] || [], sug = sugestaoPedidos().porHF[x.n] || [];
   const sc = pc.semCard.filter(d => d >= x.ini && d <= x.fim), es = pc.estim.filter(d => d >= x.ini && d <= x.fim), kg = r => num(r.q, 1) + ' kg';
-  openDlg(`Hortifruti ${x.n} · ${br(x.ini).slice(0, 5)} a ${br(x.fim).slice(0, 5)}`, `<p class="sm" style="margin:0 0 10px">Situação: <b class="${PQ_COR[x.k]}">${PQ_SIT[x.k]}</b>${x.em ? ` · desde ${br(x.em.slice(0, 10))}` : ''}${x.atraso ? ' · <b class="c-red">atrasado</b>' : ''}</p>
+  const TXT = txtPedido('Hortifruti', x.ini, x.fim);
+  openDlg(`Hortifruti ${x.n} · ${br(x.ini).slice(0, 5)} a ${br(x.fim).slice(0, 5)}`, `${boxTxt(TXT)}<p class="sm" style="margin:0 0 10px">Situação: <b class="${PQ_COR[x.k]}">${PQ_SIT[x.k]}</b>${x.em ? ` · desde ${br(x.em.slice(0, 10))}` : ''}${x.atraso ? ' · <b class="c-red">atrasado</b>' : ''}</p>
     <div class="steps2">${PQ_SIT.map((t, i) => `<span class="${i <= x.k ? 'on' : ''}">${t}</span>`).join('')}</div>
     <label class="sm" style="display:block;margin:12px 0">Nº do pedido no SISCOFIS<input id="phNum" value="${esc(x.num || '')}"></label>
     <h3 style="margin:10px 0 6px;font-size:15px">Pelo cardápio da semana</h3>${sc.length ? `<p class="sm c-red" style="margin:0 0 6px">Sem cardápio: ${sc.map(d => br(d).slice(0, 5)).join(', ')} (pendente).</p>` : ''}${es.length ? `<p class="sm c-amb" style="margin:0 0 6px">Efetivo estimado pela média em ${es.length} dia(s) sem vale.</p>` : ''}
     ${pv.length ? `<div class="tbl"><table><tbody>${pv.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n"><b>${kg(r)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Nada de hortifruti lido no cardápio desta semana.</p>'}
     <h3 style="margin:14px 0 6px;font-size:15px">Acerto pelo Mapa de Existência</h3>${sug.length ? `<div class="tbl"><table><tbody>${sug.map(r => `<tr><td>${ficha(r.it)}</td><td>${esc(r.it.nome)}</td><td class="n"><b>${kg(r)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="sm">Nada a acertar nesta semana.</p>'}<div class="err" id="ferr"></div>`,
     `<button class="btn" id="phCop">Copiar relação</button>${x.k > 0 ? '<button class="btn" id="phVolta">Voltar uma etapa</button>' : ''}<button class="btn" data-close>Fechar</button>${x.k < 3 ? `<button class="btn pri" id="phVai">${x.k === 0 ? 'Confirmar pedido feito' : 'Passar para ' + PQ_SIT[x.k + 1]}</button>` : ''}`);
-  const num2 = () => document.getElementById('phNum').value.trim();
+  bindTxt(TXT); const num2 = () => document.getElementById('phNum').value.trim();
   const vai = document.getElementById('phVai'); if(vai) vai.onclick = async () => { dlg.close(); await phSet(x.n, {k:x.k + 1, num:num2(), em:new Date().toISOString()}, `Hortifruti ${x.n}: ${PQ_SIT[x.k + 1]}`); };
   const vo = document.getElementById('phVolta'); if(vo) vo.onclick = async () => { dlg.close(); await phSet(x.n, {k:x.k - 1, num:num2()}, `Hortifruti ${x.n} voltou para ${PQ_SIT[x.k - 1]}`); };
   document.getElementById('phNum').onchange = () => phSet(x.n, {num:num2()});
