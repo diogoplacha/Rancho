@@ -2847,8 +2847,9 @@ function planoCardapio(){
   CARD_IDX = null; EF_MEDIA = null;
   const lim = addD(iso(today()), 14), PQ = pedQRStatus().filter(x => !x.k && x.ini <= lim), PH = pedHFStatus().filter(x => !x.k && x.ini <= lim), GR = sisGrupos() || [], sobra = {}, usado = {}, usoHF = {};
   GR.forEach(g => { sobra[g.key] = g.dif; });
-  const grCache = {}, grDoGen = gid => { if(gid in grCache) return grCache[gid]; const g = genById(gid); let r = null;
-    if(g && g.est) r = GR.find(x => x.itens.has(g.est)) || null;
+  const grCache = {}, GF = (S.sis || {}).gf || {}, grDoGen = gid => { if(gid in grCache) return grCache[gid]; const g = genById(gid); let r = null;
+    if(GF[gid]) r = GR.find(x => x.fichas.includes(GF[gid])) || null; /* ficha do SISCOFIS escolhida para o gênero */
+    else if(g && g.est) r = GR.find(x => x.itens.has(g.est)) || null;
     else if(g){ const nm = cnrm(g.nome); r = GR.find(x => !x.its.length && x.nomes.some(n => { const b = cnrm(n.split(' / ')[0]); if(b === nm || b.startsWith(nm + ' ')) return true;
       /* nome do gênero mais longo (ex.: "tomate in natura" x "TOMATE / Tipo: In Natura") só vale se o resto estiver na descrição da ficha; "batata palha" não é a ficha da BATATA inglesa */
       return nm.startsWith(b + ' ') && cnrm(n).includes(nm.slice(b.length + 1)); })) || null; }
