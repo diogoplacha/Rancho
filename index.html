@@ -3007,7 +3007,7 @@ function pqDlg(n){
   const vo = document.getElementById('pqVolta'); if(vo) vo.onclick = async () => { dlg.close(); await pqSet(x.n, {k:x.k - 1, num:num2()}, `${pqLb(x)} voltou para ${PQ_SIT[x.k - 1]}`); };
   const ni = document.getElementById('pqNum'); ni.onchange = () => pqSet(x.n, {num:num2()});
   document.getElementById('pqCop').onclick = ev => { const sai = saidasPedido(x); let l = sai;
-    if(!sai.length){ const ag = {}; [...cardQR(x, sug), ...sug].forEach(r => { const a = ag[r.it.id] = ag[r.it.id] || {it:r.it, q:0}; a.q += r.q; }); l = Object.values(ag).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); }
+    if(!sai.length){ const ag = {}; [...cardQR(x, sug), ...sug].forEach(r => { const k = r.it.siscofis || r.it.id, a = ag[k] = ag[k] || {it:r.it, q:0}; if(r.it.base === 'kg' && a.it.base !== 'kg') a.it = r.it; a.q += r.q; }); /* mesma ficha = uma linha só */ l = Object.values(ag).sort((a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR')); }
     copiaRel(ev.target, relTxt(`Pedido SISCOFIS · QR ${x.ano ? x.k27 + '/' + x.ano : x.n} · ${br(x.ini)} a ${br(x.fim)}${sai.length ? '' : ' (cardápio + acerto do Mapa de Existência)'}`, l)); };
 }
 /* pedidos QS: um por dia, desde 01/10/2026 (pendentes desde então) até o fim do ano */
